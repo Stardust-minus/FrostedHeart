@@ -23,7 +23,7 @@
 | 地表读写 | 经 `ProtoChunk` 加锁并更新高度图 | `SurfaceBlocks` 直接读写区段；可能影响高度图、空区段或越界时走原路径 | 低于首个空位两格的写入不影响高度图 |
 | 装饰 | 每次群系判断都重算 | `WorldGenRegion` 在 `FEATURES` 阶段使用 `ChunkBiomeManager` | 同地表规则 |
 
-`ImprovedNoiseMixin` 只把梯度表摊平，运算顺序与原版相同。
+`ChunkAccessMixin_HeightRange` 让区块记住自己的高度范围，不再每次访问方块都查询维度类型。
 
 ## 整格处理的条件
 
