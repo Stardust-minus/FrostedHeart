@@ -192,9 +192,9 @@ public void serverTick(ServerLevel level) {
 | 层级 | 条件 | 行为频率 | 移动 |
 |------|------|----------|------|
 | ACTIVE | 当前 2 格 cell 位于任一玩家 128 格范围（另有 2 格缓冲） | 1Hz | 每 tick 积分；清醒居民参与分离 |
-| INACTIVE | 不在 active cells | 不进入行为热循环 | 冻结；移动状态写 `halt=1` |
+| INACTIVE | 不在活跃范围 | 不进入行为热循环 | 冻结；移动状态写 `halt=1` |
 
-`CitizenSimScheduler.refreshActivity` 每 20 tick 依据当前玩家位置重建 `activeCells`，随后 `rebuildActiveIds` 扫描一次注册人口。居民在两次刷新之间自行走出 active cell 时，`MovementSystem` 的防御检查会立即移除该 ID 并置 halt；玩家移动造成的新活跃区域在下一次既有 20 tick 刷新生效。经济和每日结算仍由城镇权威模型负责，本层没有另设 WARM/COLD 追赶模拟。
+`CitizenSimScheduler.refreshActivity` 每 20 tick 记录各玩家所在的 `SpatialGrid` cell，`isActive` 判断居民与任一玩家在 X、Z 两个方向上是否都不超过 `ACTIVE_CELLS`（65 个 2 格 cell），随后 `rebuildActiveIds` 扫描一次注册人口。居民在两次刷新之间自行走出活跃范围时，`MovementSystem` 的防御检查会立即移除该 ID 并置 halt；玩家移动造成的新活跃区域在下一次既有 20 tick 刷新生效。经济和每日结算仍由城镇权威模型负责，本层没有另设 WARM/COLD 追赶模拟。
 
 ---
 

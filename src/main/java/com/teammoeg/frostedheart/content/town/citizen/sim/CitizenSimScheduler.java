@@ -42,7 +42,6 @@ import com.teammoeg.frostedheart.content.town.resident.Resident;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
-import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
@@ -75,6 +74,8 @@ public final class CitizenSimScheduler {
 
 	/** 活跃判定半径（方块） / Activity radius in blocks */
 	public static final int ACTIVE_RADIUS = 128;
+	/** 每个方向的活跃 cell 数；外扩一格缓冲，避免边界抖动 / Active cells in each direction, with one cell of margin against flicker at the edge */
+	private static final int ACTIVE_CELLS = (ACTIVE_RADIUS >> SpatialGrid.CELL_SHIFT) + 1;
 
 	/** per-level 注册表 / Per-level registry */
 	private static final Map<ResourceKey<Level>, CitizenSimScheduler> BY_LEVEL = new ConcurrentHashMap<>();
@@ -121,8 +122,13 @@ public final class CitizenSimScheduler {
 	public final SyncEngine sync = new SyncEngine();
 	/** 流场缓存（瞬态，不随存档持久化） / Flow field cache (transient, not persisted) */
 	public final FlowFieldCache fields = new FlowFieldCache();
-	/** 活跃 cell 集合（SpatialGrid cell 键） / Set of active cells (SpatialGrid cell keys) */
-	private final LongOpenHashSet activeCells = new LongOpenHashSet();
+	/**
+	 * 上次刷新时各玩家所在的 SpatialGrid cell，按 x、z 成对存放，数组只增不减。
+	 * <p>
+	 * SpatialGrid cells of the players at the last refresh, stored as x/z pairs. The array only grows.
+	 */
+	private int[] playerCells = new int[0];
+	private int playerCellCount;
 	private final BehaviorSystem behavior = new BehaviorSystem();
 	private final MovementSystem movement = new MovementSystem();
 
@@ -372,14 +378,13 @@ public final class CitizenSimScheduler {
 	}
 
 	private void refreshActivity(ServerLevel level) {
-		activeCells.clear();
-		int r = ACTIVE_RADIUS + 2; // 向外留一格缓冲，避免边界抖动
-		for (ServerPlayer p : level.players()) {
-			int pbx = p.getBlockX();
-			int pbz = p.getBlockZ();
-			for (int dx = -r; dx <= r; dx += 2)
-				for (int dz = -r; dz <= r; dz += 2)
-					activeCells.add(SpatialGrid.cellKey(pbx + dx, pbz + dz));
+		List<ServerPlayer> players = level.players();
+		if (playerCells.length < players.size() * 2)
+			playerCells = new int[players.size() * 2];
+		playerCellCount = 0;
+		for (ServerPlayer p : players) {
+			playerCells[playerCellCount++] = p.getBlockX() >> SpatialGrid.CELL_SHIFT;
+			playerCells[playerCellCount++] = p.getBlockZ() >> SpatialGrid.CELL_SHIFT;
 		}
 	}
 
@@ -394,7 +399,12 @@ public final class CitizenSimScheduler {
 	 */
 	public boolean isActive(CitizenContainer container, int index) {
 		CitizenSim sim = container.sim();
-		return activeCells.contains(SpatialGrid.cellKey(sim.px[index] >> 10, sim.pz[index] >> 10));
+		int cellX = sim.px[index] >> (10 + SpatialGrid.CELL_SHIFT);
+		int cellZ = sim.pz[index] >> (10 + SpatialGrid.CELL_SHIFT);
+		for (int i = 0; i < playerCellCount; i += 2)
+			if (Math.abs(cellX - playerCells[i]) <= ACTIVE_CELLS && Math.abs(cellZ - playerCells[i + 1]) <= ACTIVE_CELLS)
+				return true;
+		return false;
 	}
 
 	private boolean isSpatialPresent(CitizenContainer container, int index) {
