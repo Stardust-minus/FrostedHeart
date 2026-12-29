@@ -1,7 +1,7 @@
 # Procedural Spatial Winter Storm Audio
 
 - Status: `Current` (source and GameTests verified; Overworld blizzard and shelter transitions verified in client; calm snowfall and non-blizzard fine-tuning open)
-- Last verified: `2026-12-05`
+- Last verified: `2026-12-29` for the probe cadence and the mute check, `2026-12-05` for the rest
 - Scope: Client-side procedural spatial winter storm audio in the Overworld, voxel acoustic probing, OpenAL streaming output, settings, and `/weatherSound` client command
 - Primary code anchors: `ClientWeatherSound`, `AcousticProbe`, `ClientAcousticBlockReader`, `AcousticBlockReader`, `AcousticMaterial`, `AcousticFrame`, `StormSynthesizer`, `GustField`, `HadamardFdnReverb`, `CytomicSvf`, `FoaEncoder`, `FastNoiseRng`, `StormAudioProducer`, `StormOpenAlOutput`, `AudioRingBuffer`, `WeatherSoundSetting`, `WeatherSoundClientCommand`, `WeatherSoundLoop`, `FHConfig`
 
@@ -9,13 +9,13 @@ This document covers the implemented client-side procedural winter storm audio s
 
 ## 1. Architecture
 
-Procedural storm audio runs entirely on the client and requires no server packets or save data. A client tick probes the local voxel geometry and weather state into an `AcousticFrame`, a dedicated daemon synthesis thread renders `30 ms` (`1440` samples at `48 kHz`) audio blocks into a lock-free ring buffer, and the OpenAL output streams those blocks on the Minecraft audio thread.
+Procedural storm audio runs entirely on the client and requires no server packets or save data. Each client tick publishes the weather, the camera, and the last probe of the local voxel geometry in an `AcousticFrame`, a dedicated daemon synthesis thread renders `30 ms` (`1440` samples at `48 kHz`) audio blocks into a lock-free ring buffer, and the OpenAL output streams those blocks on the Minecraft audio thread.
 
 ```text
 Client tick (20 Hz)
   ClientWeatherSound.tick
     |-- ClientAcousticBlockReader (5x5 chunk snapshot, SnowFaces porous masks)
-    |-- AcousticProbe (64 Fibonacci rays + throttled 3D BFS + overburden floor)
+    |-- AcousticProbe, when due (64 Fibonacci rays + throttled 3D BFS + overburden floor)
     +-- publishes AcousticFrame snapshot (volatile double-buffered copy)
                    |
                    v
@@ -38,7 +38,9 @@ When active in the Overworld, `ClientWeatherSound.isProceduralAudioActive()` is 
 
 ## 2. Voxel Acoustic Probe
 
-`AcousticProbe` evaluates the environment around the camera eye each client tick with zero heap allocations:
+`AcousticProbe` evaluates the environment around the camera eye with zero heap allocations. `AcousticProbe.isProbeDue` sets when: every `MOVING_PROBE_TICKS = 2` ticks while the eye moves, every `STILL_PROBE_TICKS = 4` ticks while it stays within `STILL_DISTANCE = 0.05` blocks of the last probed position, and at once on the first tick, after a block change within `8` blocks, on entering or leaving a fluid, and after a jump of more than `JUMP_DISTANCE = 4` blocks. The ticks between publish the last probe with the current weather and camera. The synthesizer smooths the geometry over `280 ms`, longer than either interval. While Minecraft's *Master* or *Weather* volume is `0`, `ClientWeatherSound` neither probes nor streams, so the synthesis thread idles.
+
+The probe consists of:
 
 - **64-ray Fibonacci sphere DDA (`MAX_RAY_DISTANCE = 28` blocks):**
   - Uses `SnowFaces` 4x4 face-occupancy masks so fences, iron bars, slabs, stairs, doors, and trapdoors transmit sound proportionally to their open face fraction, while solid blocks apply per-material low/mid/high transmission from `AcousticMaterial` (`LEAVES`, `GLASS_ICE`, `WOOD`, `STONE_BRICK`, `SNOW_WOOL`, `DIRT`, `WATER`).
