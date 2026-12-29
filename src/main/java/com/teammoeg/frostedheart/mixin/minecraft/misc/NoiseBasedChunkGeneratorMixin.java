@@ -19,6 +19,7 @@
 
 package com.teammoeg.frostedheart.mixin.minecraft.misc;
 
+import com.teammoeg.frostedheart.mixin.minecraft.accessors.BeardifierAccessor;
 import com.teammoeg.frostedheart.util.ColumnCachingBiomeResolver;
 import com.teammoeg.frostedheart.util.FastNoiseEngine;
 import net.minecraft.core.Holder;
@@ -60,9 +61,14 @@ public abstract class NoiseBasedChunkGeneratorMixin {
     }
 
 
-    /**
-     * 将 doFill 的调用重定向到 FastNoiseEngine 的快速噪声填充。
-     */
+    /** Most chunks have no structure to adapt to; the marker returns the same zero without walking two empty lists per sample. */
+    @ModifyArg(method = "createNoiseChunk", index = 2, at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/level/levelgen/NoiseChunk;forChunk(Lnet/minecraft/world/level/chunk/ChunkAccess;Lnet/minecraft/world/level/levelgen/RandomState;Lnet/minecraft/world/level/levelgen/DensityFunctions$BeardifierOrMarker;Lnet/minecraft/world/level/levelgen/NoiseGeneratorSettings;Lnet/minecraft/world/level/levelgen/Aquifer$FluidPicker;Lnet/minecraft/world/level/levelgen/blending/Blender;)Lnet/minecraft/world/level/levelgen/NoiseChunk;"))
+    private DensityFunctions.BeardifierOrMarker fh$skipEmptyBeardifier(DensityFunctions.BeardifierOrMarker beardifier) {
+        return beardifier instanceof BeardifierAccessor pieces && !pieces.getPieceIterator().hasNext() && !pieces.getJunctionIterator().hasNext()
+                ? DensityFunctions.BeardifierMarker.INSTANCE : beardifier;
+    }
+
     /**
      * 在 doFill 方法头部拦截，若满足快速路径条件，则用 FastNoiseEngine 填充并立即返回，
      * 否则原方法体正常执行。

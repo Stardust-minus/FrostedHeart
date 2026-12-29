@@ -90,6 +90,12 @@ public final class FastNoiseEngine {
                 LevelChunkSection section = null;
                 for (int cy = cellHeight - 1; cy >= 0; cy--) {
                     noiseChunk.selectCellYZ(cy, cz);
+                    byte cell = ((NoiseCells) noiseChunk).fh$selectedCell();
+                    if (cell == NoiseCells.AIR) continue;
+                    if (cell == NoiseCells.SOLID) {
+                        fillSolidCell(chunk, fastSections, defaultBlock, cx * cellW, (minCellY + cy) * cellH, cz * cellW, cellW, cellH);
+                        continue;
+                    }
                     for (int by = cellH - 1; by >= 0; by--) {
                         int worldY = (minCellY + cy) * cellH + by;
                         int secY = worldY & 15;
@@ -117,13 +123,7 @@ public final class FastNoiseEngine {
                                 if (state == null) state = defaultBlock;
                                 if (state == AIR) continue;
 
-                                FastSectionData fsd = fastSections[secIdx];
-                                if (fsd == null) {
-                                    fsd = new FastSectionData(section);
-                                    fsd.setDefaultBlock(defaultBlock);
-                                    fastSections[secIdx] = fsd;
-                                }
-                                fsd.setBlockState(section, secX, secY, secZ, state);
+                                sectionData(fastSections, section, secIdx, defaultBlock).setBlockState(section, secX, secY, secZ, state);
 
                                 if (aquifer.shouldScheduleFluidUpdate() && !state.getFluidState().isEmpty()) {
                                     mPos.set(worldX, worldY, worldZ);
@@ -148,6 +148,24 @@ public final class FastNoiseEngine {
         }
 
         Heightmap.primeHeightmaps(chunk, EnumSet.of(Heightmap.Types.OCEAN_FLOOR_WG, Heightmap.Types.WORLD_SURFACE_WG));
+    }
+
+    private static FastSectionData sectionData(FastSectionData[] sections, LevelChunkSection section, int index, BlockState defaultBlock) {
+        FastSectionData data = sections[index];
+        if (data == null) {
+            data = new FastSectionData(section);
+            data.setDefaultBlock(defaultBlock);
+            sections[index] = data;
+        }
+        return data;
+    }
+
+    private static void fillSolidCell(ChunkAccess chunk, FastSectionData[] sections, BlockState defaultBlock,
+                                      int x, int minY, int z, int width, int height) {
+        for (int y = minY; y < minY + height; y++) {
+            int index = chunk.getSectionIndex(y);
+            sectionData(sections, chunk.getSection(index), index, defaultBlock).fillDefaultLayer(x, y & 15, z, width);
+        }
     }
 
     public static boolean isChunkEmpty(ChunkAccess chunk) {
@@ -291,6 +309,17 @@ public final class FastNoiseEngine {
                 }
             }
             storage[(y << 4) | z] |= (long) idx << (x << 2);
+        }
+
+        /** Same as {@link #setBlockState} with the default block for a {@code width} by {@code width} square. */
+        void fillDefaultLayer(int x, int y, int z, int width) {
+            long row = 0L;
+            for (int i = 0; i < width; i++) {
+                row |= (long) defaultIdx << (x + i << 2);
+            }
+            for (int i = 0; i < width; i++) {
+                storage[(y << 4) | (z + i)] |= row;
+            }
         }
 
         private int findIndex(BlockState state) {

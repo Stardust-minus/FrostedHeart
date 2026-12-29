@@ -17,14 +17,20 @@
  *
  */
 
-package com.teammoeg.frostedheart.mixin.minecraft.accessors;
 
-import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.gen.Accessor;
+package com.teammoeg.frostedheart.util;
 
-/** 读取 NoiseChunk.CacheAllInCell 的 values（当前 cell 的逐方块 finalDensity+beardifier 缓存）。 */
-@Mixin(targets = "net.minecraft.world.level.levelgen.NoiseChunk$CacheAllInCell")
-public interface CacheAllInCellAccessor {
-    @Accessor("values")
-    double[] fast$values();
+/** What {@code NoiseChunk} knows about the interpolation cell selected last. */
+public interface NoiseCells {
+    /** The cell has to be evaluated block by block. */
+    byte MIXED = 0;
+    /** Every block of the cell is the default block. */
+    byte SOLID = 1;
+    /** Every block of the cell is air. */
+    byte AIR = 2;
+
+    byte fh$selectedCell();
+
+    /** Whether the preliminary surface of the column is below {@code y}. Samples only the part of the column above it. */
+    boolean fh$isSurfaceBelow(int x, int z, int y);
 }
