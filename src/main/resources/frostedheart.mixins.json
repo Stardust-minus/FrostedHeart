@@ -45,7 +45,6 @@
     "minecraft.accessors.CacheAllInCellAccessor",
     "minecraft.accessors.HeightmapAccessor",
     "minecraft.accessors.MultiNoiseBiomeSourceAccessor",
-    "minecraft.accessors.NewChatGuiAccessor",
     "minecraft.agriculture.CropBlockMixin",
     "minecraft.agriculture.BlockFertilizerLootMixin",
     "minecraft.agriculture.CropFertilizerLifecycleMixin",
@@ -114,6 +113,7 @@
     "registrate.RegistrateBlockLootTablesMixin_RemoveExisted",
     "stoneage.ExampleModMixin",
     "supplementaries.LiquidBlockInteractionMixin_HotSpring",
+    "tetra.CritEffectMixin",
     "tetra.MixinToolbeltInventory",
     "tetra.ConfigSchematicMixin_StrataDrill"
   ],
@@ -163,6 +163,7 @@
     "client.stratadrill.ItemInHandRendererMixin_StrataDrill",
     "create.MixinOpenConfigButtonHandler",
     "ftb.MixinCTeamManager",
+    "minecraft.accessors.NewChatGuiAccessor",
     "minecraft.fix.ConnectionMixin_ShowReason",
     "minecraft.water.LocalPlayerMixin",
     "oculus.IrisRenderingPipelineAccess"

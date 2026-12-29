@@ -13,6 +13,7 @@
 - 篝火直接加热上方空气，本体也向六面换热。作物有可读材料记录时，读数随材料换热而变。使用环境气温回退时，读数反映该格的空气场与解析热场。[篝火供热](heat-production-and-network.md#campfire-body-and-six-face-exchange)
 - 能量塔的解析场在环境气温回退中提供保底，取当地自然温度加上该位置的塔温升。篝火和塔同时工作时，这个回退取当地空气温度与保底中的较高值。参见[能量塔供热](heat-production-and-network.md#generator-gameplay-floor)。
 - 以默认小麦 `plant_temperature/wheat.json` 为例，−5～35°C 存活，5～30°C 可生长，15～24°C 最适合生长，边界值包含在范围内。光照和露天冰雪天气也会影响生长和存活。温度不适导致的随机死亡还要通过配方 `heat_capacity` 的概率判定，小麦每次符合条件的死亡检查有 1/10 概率枯死。保温肥料调整最低阈值，仍显示实际生长温度。
+- 读数在存活范围内但达不到生长条件时，`ClimateCommonEvents.beforeCropGrow` 与 `saplingGrow` 拒绝本次生长，并有 1/3 概率清零已有的生长进度。`withoutGrowth` 只重置生长相关的状态，朝向与含水保持原样，可可豆荚因此仍挂在原来的丛林原木上。
 
 ## 肥料与收成
 

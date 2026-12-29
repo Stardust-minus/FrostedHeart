@@ -79,3 +79,7 @@ capacity eviction, invalidation, failure and rollback. Two real-level cases exer
 覆盖生长增产记账、成熟后施肥、预览、NBT 恢复、重置清理、多层根部及 Create 公共破坏掉落路径。行为与验证边界见[作物肥料](../../docs/climate/crop-fertilization.md)。
 
 独立栽培橡树原型验证使用 `frostedheart_cultivated_oak` 命名空间；配置、试用方式和验证范围见[栽培橡树](../../docs/climate/cultivated-oak.md)。
+
+玩家报告过的问题用命名空间 `frostedheart_reported_issues` 复查，每个用例的注释写明 TheWinterRescue 的 issue 编号：
+`./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedheart_reported_issues -PgameTestDirectory=build/reported-issues-gametest`。
+覆盖可可豆受冻后的朝向、Tetra 暴击后原木仍可继续砍，以及专用服务端右键村民打开交易菜单。TreeChop 不在 GameTest 运行环境中，用例以取消破坏事件的监听器代替。
