@@ -21,6 +21,7 @@ public final class IceCaveDecorationFeature extends Feature<NoneFeatureConfigura
     @Override public boolean place(FeaturePlaceContext<NoneFeatureConfiguration> context) {
         WorldGenLevel level = context.level();
         int minX = context.origin().getX() & ~15, minZ = context.origin().getZ() & ~15;
+        if (!IceCaveTerrain.reachesChunk(level, minX, minZ)) return false;
         RandomSource random = context.random();
         boolean changed = false;
         for (int x = minX; x < minX + 16; x++) for (int z = minZ; z < minZ + 16; z++) {
@@ -28,7 +29,8 @@ public final class IceCaveDecorationFeature extends Feature<NoneFeatureConfigura
             for (int y = Math.max(IceCaveTerrain.MIN_Y, level.getMinBuildHeight() + 1); y <= top; y++) {
                 BlockPos pos = new BlockPos(x, y, z);
                 var state = level.getBlockState(pos);
-                if (!IceCaveTerrain.inBiome(level, pos)) continue;
+                // Most of the column is solid rock; the block check is cheaper than the biome lookup.
+                if (!state.isAir() && !IceCaveTerrain.ice(state) || !IceCaveTerrain.inBiome(level, pos)) continue;
                 if (IceCaveTerrain.ice(state) && random.nextInt(360) == 0) {
                     changed |= placeCrystalPocket(level, pos);
                 } else if (state.isAir()) {

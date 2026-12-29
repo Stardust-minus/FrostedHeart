@@ -4,6 +4,7 @@ import com.mojang.serialization.Codec;
 import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.objects.Reference2ByteOpenHashMap;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.BlockPos;
@@ -28,21 +29,24 @@ public final class IceCaveSurfaceFeature extends Feature<NoneFeatureConfiguratio
         long seed = level.getSeed();
         int minX = context.origin().getX() & ~15;
         int minZ = context.origin().getZ() & ~15;
+        if (!IceCaveTerrain.reachesChunk(level, minX, minZ)) return false;
         SimplexNoise cover = new SimplexNoise(RandomSource.create(level.getSeed() ^ 0x1ceca7eL));
         SimplexNoise material = new SimplexNoise(RandomSource.create(level.getSeed() ^ 0x57a1beL));
         SimplexNoise lake = new SimplexNoise(RandomSource.create(level.getSeed() ^ 0x1a4e1ceL));
         Long2ObjectOpenHashMap<BlockState> changes = new Long2ObjectOpenHashMap<>();
         LongOpenHashSet surfaces = new LongOpenHashSet();
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        // Nothing is written before the scan ends, so every block is read and classified once.
+        Snapshot blocks = new Snapshot(level, minX, minZ);
         for (int x = minX; x < minX + 16; x++) for (int z = minZ; z < minZ + 16; z++) {
-            int top = Math.min(IceCaveTerrain.MAX_Y, level.getHeight(Heightmap.Types.WORLD_SURFACE_WG, x, z) - 6);
-            for (int y = Math.max(IceCaveTerrain.MIN_Y, level.getMinBuildHeight() + 1); y <= top; y++) {
-                pos.set(x, y, z);
-                BlockState state = level.getBlockState(pos);
-                boolean water = state.is(Blocks.WATER) && level.getBlockState(pos.above()).isAir();
-                boolean rock = IceCaveTerrain.stone(state);
-                boolean air = state.isAir();
-                if (!(water || rock || air) || !IceCaveTerrain.inBiome(level, pos)) continue;
+            int top = blocks.top(x, z);
+            for (int y = blocks.minY; y <= top; y++) {
+                byte kind = blocks.kind(x, y, z);
+                boolean water = (kind & WATER) != 0 && (blocks.kind(x, y + 1, z) & AIR) != 0;
+                boolean rock = (kind & ROCK) != 0;
+                boolean air = (kind & AIR) != 0;
+                if (!(water || rock && blocks.touches(x, y, z, AIR) || air && blocks.touches(x, y, z, ORE))) continue;
+                if (!IceCaveTerrain.inBiome(level, pos.set(x, y, z))) continue;
                 if (water) {
                     // The entire ordinary water surface is sealed, irrespective of the wall coverage mask.
                     double n = lake.getValue(x * .16, z * .16);
@@ -54,11 +58,7 @@ public final class IceCaveSurfaceFeature extends Feature<NoneFeatureConfiguratio
                 double n = cover.getValue(x * .075, y * .075, z * .075);
                 if (n > .42) continue;
                 if (rock) {
-                    boolean exposed = false;
-                    for (Direction side : Direction.values()) {
-                        if (level.getBlockState(pos.relative(side)).isAir()) { exposed = true; break; }
-                    }
-                    if (!exposed || IceCaveTerrain.springNearby(level, pos)) continue;
+                    if (IceCaveTerrain.springNearby(level, pos)) continue;
                     BlockState ice = Blocks.ICE.defaultBlockState();
                     changes.put(pos.asLong(), ice);
                     surfaces.add(pos.asLong());
@@ -66,7 +66,7 @@ public final class IceCaveSurfaceFeature extends Feature<NoneFeatureConfiguratio
                     if (n < -.35) for (Direction side : Direction.values()) {
                         BlockPos inner = pos.relative(side);
                         if ((inner.getX() & ~15) == minX && (inner.getZ() & ~15) == minZ
-                                && IceCaveTerrain.stone(level.getBlockState(inner))
+                                && (blocks.kind(inner.getX(), inner.getY(), inner.getZ()) & ROCK) != 0
                                 && IceCaveTerrain.inBiome(level, inner) && !IceCaveTerrain.springNearby(level, inner)) {
                             changes.put(inner.asLong(), ice);
                         }
@@ -74,7 +74,7 @@ public final class IceCaveSurfaceFeature extends Feature<NoneFeatureConfiguratio
                 } else {
                     // Four original free cells leave two even when both opposite ore faces receive a shell.
                     for (Direction side : Direction.values()) {
-                        if (level.getBlockState(pos.relative(side)).is(Tags.Blocks.ORES)
+                        if ((blocks.kind(x + side.getStepX(), y + side.getStepY(), z + side.getStepZ()) & ORE) != 0
                                 && level.getBlockState(pos.relative(side.getOpposite())).isAir()
                                 && level.getBlockState(pos.relative(side.getOpposite(), 2)).isAir()
                                 && level.getBlockState(pos.relative(side.getOpposite(), 3)).isAir()
@@ -91,6 +91,62 @@ public final class IceCaveSurfaceFeature extends Feature<NoneFeatureConfiguratio
         // Read the original surface before writing, so the scan cannot grow its own next layer recursively.
         changes.long2ObjectEntrySet().forEach(entry -> level.setBlock(BlockPos.of(entry.getLongKey()), entry.getValue(), 2));
         return !changes.isEmpty();
+    }
+
+    private static final byte AIR = 1, ROCK = 2, ORE = 4, WATER = 8;
+
+    /** Block kinds of one chunk and the blocks touching it, from the bottom of the scan to one above the highest column. */
+    private static final class Snapshot {
+        private static final int WIDTH = 18;
+        private final int minX, minZ, minY;
+        private final int[] tops = new int[16 * 16];
+        private final byte[] kinds;
+
+        Snapshot(WorldGenLevel level, int minX, int minZ) {
+            this.minX = minX;
+            this.minZ = minZ;
+            this.minY = Math.max(IceCaveTerrain.MIN_Y, level.getMinBuildHeight() + 1);
+            int highest = minY - 1;
+            for (int x = 0; x < 16; x++) for (int z = 0; z < 16; z++) {
+                int top = Math.min(IceCaveTerrain.MAX_Y, level.getHeight(Heightmap.Types.WORLD_SURFACE_WG, minX + x, minZ + z) - 6);
+                tops[x << 4 | z] = top;
+                highest = Math.max(highest, top);
+            }
+            int height = highest - minY + 3;
+            kinds = new byte[WIDTH * WIDTH * height];
+            BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+            Reference2ByteOpenHashMap<BlockState> known = new Reference2ByteOpenHashMap<>();
+            known.defaultReturnValue((byte) -1);
+            for (int y = 0, index = 0; y < height; y++) for (int z = 0; z < WIDTH; z++) for (int x = 0; x < WIDTH; x++, index++) {
+                BlockState state = level.getBlockState(pos.set(minX - 1 + x, minY - 1 + y, minZ - 1 + z));
+                byte kind = known.getByte(state);
+                if (kind == -1) known.put(state, kind = classify(state));
+                kinds[index] = kind;
+            }
+        }
+
+        private static byte classify(BlockState state) {
+            return (byte) ((state.isAir() ? AIR : 0) | (IceCaveTerrain.stone(state) ? ROCK : 0)
+                    | (state.is(Tags.Blocks.ORES) ? ORE : 0) | (state.is(Blocks.WATER) ? WATER : 0));
+        }
+
+        int top(int x, int z) {
+            return tops[x - minX << 4 | z - minZ];
+        }
+
+        byte kind(int x, int y, int z) {
+            return kinds[index(x, y, z)];
+        }
+
+        boolean touches(int x, int y, int z, byte kind) {
+            int i = index(x, y, z);
+            return ((kinds[i - 1] | kinds[i + 1] | kinds[i - WIDTH] | kinds[i + WIDTH]
+                    | kinds[i - WIDTH * WIDTH] | kinds[i + WIDTH * WIDTH]) & kind) != 0;
+        }
+
+        private int index(int x, int y, int z) {
+            return ((y - minY + 1) * WIDTH + z - minZ + 1) * WIDTH + x - minX + 1;
+        }
     }
 
     static void applyBands(SimplexNoise noise, long seed, LongOpenHashSet surfaces,
