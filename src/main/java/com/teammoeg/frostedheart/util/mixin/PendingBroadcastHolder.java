@@ -22,4 +22,7 @@ package com.teammoeg.frostedheart.util.mixin;
 /** Implemented by chunk holders to tell whether players still have to be sent block or light changes. */
 public interface PendingBroadcastHolder {
     boolean frostedheart$hasPendingBroadcast();
+
+    /** Called when the holder leaves the queue in {@link ActiveChunkHolders}. Its next change queues it again. */
+    void frostedheart$leaveBroadcastQueue();
 }

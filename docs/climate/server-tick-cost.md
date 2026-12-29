@@ -4,7 +4,7 @@
 - Code:
   - Climate pass (`com.teammoeg.frostedheart.content.climate`): `ClimateBlockUpdates`, `ClimatePassContext`, `ClimateTickFlags`, `ClimateTickCache`
   - Mixins for the pass (`mixin.minecraft.climate`): `BlockStateBaseMixin_ClimateTick`, `LevelChunkSectionMixin_ClimateTick`; entry point `mixin.minecraft.thermal.ServerLevelMixin_TemperatureUpdate`
-  - Mixins for far chunks (`mixin.minecraft.misc`): `ServerChunkCacheMixin_IdleChunks`, `ChunkHolderMixin_PendingBroadcast`, `LevelTicksMixin_DistantChunks`, `ChunkMapMixin_SaveSweep` with `util.mixin.ChunkSaveSweep`
+  - Mixins for far chunks (`mixin.minecraft.misc`): `ServerChunkCacheMixin_IdleChunks`, `ChunkHolderMixin_PendingBroadcast`, `LevelTicksMixin_DistantChunks`, `ChunkMapMixin_SaveSweep` with `util.mixin.ChunkSaveSweep` and `util.mixin.ActiveChunkHolders`
 - Tests: `ServerTickCostGameTests` (namespace `frostedheart_server_tick`)
 
 ## 1. Climate Pass
@@ -26,6 +26,9 @@ A mod that writes to a section's palette without `setBlockState` or `recalcBlock
 
 A server with view distance `24` loads several thousand chunks, and only those near a player are ticked. These loops no longer visit every loaded chunk on every tick:
 
-- **Chunk ticks (`ServerChunkCache.tickChunks`):** a chunk is left out when it has no pending block or light change to send, no player is nearby, and no ticket forces it to tick. Chunks forced through `ForgeChunkManager` with `ticking = true` keep their random ticks. A change that a chunk without pending changes receives during the loop itself is sent one tick later.
+- **Chunk ticks (`ServerChunkCache.tickChunks`):** `ActiveChunkHolders.collect` replaces the walk over all loaded chunks. It looks up the chunks near a player (`DistanceManager.naturalSpawnChunkCounter`), the chunks with a ticket that forces ticks (`DistanceManager.forcedTickets`), and the chunks with changes to send. All other loaded chunks are not read, so their number does not add to the cost.
+  - A `ChunkHolder` queues itself when `blockChanged` or `sectionLightChanged` gives it something to send. Code that marks a holder for a broadcast in another way must queue it as well.
+  - Chunks forced through `ForgeChunkManager` with `ticking = true` keep their random ticks.
+  - A change that a chunk without pending changes receives during the loop itself is sent one tick later. Changes in a chunk that has stopped ticking are sent when it ticks again.
 - **Scheduled ticks (`LevelTicks.sortContainersToTick`):** a chunk whose scheduled ticks are due but out of range is checked again after `10` to `25` ticks. Chunks in range are not delayed. After a chunk comes into range, its overdue ticks run within `25` ticks, or together with the next tick that is scheduled in it.
 - **Autosave (`ChunkMap.processUnloads`):** each tick checks a twentieth of the loaded chunks, so each chunk is checked once per second. Vanilla waits at least `10` seconds between two saves of the same chunk. Unloading a chunk and closing the world do not use this loop.
