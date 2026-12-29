@@ -217,6 +217,19 @@ public class FHResearch {
     }
 
     public static boolean endPacketInit() {
+        if (!acceptSyncedCatalog()) return false;
+        DistExecutor.safeRunWhenOn(Dist.CLIENT, () -> ResearchJeiBridge::addInfo);
+        DistExecutor.safeRunWhenOn(Dist.CLIENT, () -> ResearchHooks::reloadEditor);
+        return true;
+    }
+
+    /**
+     * Installs the definitions staged by {@link #initFromRegistry} and {@link #readOne}.
+     * The client of a singleplayer or LAN host shares this catalogue with the server in the same JVM.
+     * It keeps the server's instance, because installing another one drops the kill and advancement
+     * listeners of every team's active research.
+     */
+    static boolean acceptSyncedCatalog() {
         List<String> diagnostics = ResearchCatalog.validate(pendingResearchSync);
         if (!diagnostics.isEmpty() || pendingRegistrySync == null) {
             FRMain.LOGGER.error("Rejected invalid staged research catalogue sync:\n - {}",
@@ -230,11 +243,13 @@ public class FHResearch {
         List<Research> definitions = List.copyOf(pendingResearchSync);
         pendingResearchSync.clear();
         pendingRegistrySync = null;
+        if (CDistHelper.getServer() != null) {
+            ClientResearchData.last = null;
+            return true;
+        }
 
         installCatalog(definitions, registry);
         legacyRegistrySnapshotLoaded = true;
-        DistExecutor.safeRunWhenOn(Dist.CLIENT, () -> ResearchJeiBridge::addInfo);
-        DistExecutor.safeRunWhenOn(Dist.CLIENT, () -> ResearchHooks::reloadEditor);
         return true;
     }
 
