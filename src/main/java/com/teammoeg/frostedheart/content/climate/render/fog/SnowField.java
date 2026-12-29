@@ -370,24 +370,17 @@ public final class SnowField {
         lastEyeX = eyeX;
         lastEyeY = eyeY;
         lastEyeZ = eyeZ;
-        for (int localZ = 0; localZ < size; localZ++) {
-            boolean columnLeftInZ = localZ < retainedFirstZ || localZ > retainedLastZ;
-            int slotZ = (originZ + localZ) & sizeMask;
-            for (int localX = 0; localX < size; localX++) {
-                boolean columnEntered = columnLeftInZ || localX < retainedFirstX || localX > retainedLastX;
-                int slotX = (originX + localX) & sizeMask;
-                if (columnEntered) {
-                    columnHeights[slotX | (slotZ << sizeShift)] = UNKNOWN_HEIGHT;
-                }
-                int columnCell = slotX | (slotZ << (2 * sizeShift));
-                if (columnEntered) {
-                    markUnreadRows(columnCell, 0, sizeMask);
-                } else {
-                    markUnreadRows(columnCell, 0, retainedFirstY - 1);
-                    markUnreadRows(columnCell, retainedLastY + 1, sizeMask);
-                }
-            }
-        }
+        // What entered is a slab per axis. A cell in two slabs is marked twice, which changes nothing.
+        markUnreadBox(0, retainedFirstX - 1, 0, sizeMask, 0, sizeMask);
+        markUnreadBox(retainedLastX + 1, sizeMask, 0, sizeMask, 0, sizeMask);
+        markUnreadBox(0, sizeMask, 0, sizeMask, 0, retainedFirstZ - 1);
+        markUnreadBox(0, sizeMask, 0, sizeMask, retainedLastZ + 1, sizeMask);
+        markUnreadBox(0, sizeMask, 0, retainedFirstY - 1, 0, sizeMask);
+        markUnreadBox(0, sizeMask, retainedLastY + 1, sizeMask, 0, sizeMask);
+        forgetColumnHeights(0, retainedFirstX - 1, 0, sizeMask);
+        forgetColumnHeights(retainedLastX + 1, sizeMask, 0, sizeMask);
+        forgetColumnHeights(0, sizeMask, 0, retainedFirstZ - 1);
+        forgetColumnHeights(0, sizeMask, retainedLastZ + 1, sizeMask);
         if (deltaY < 0) {
             int topLayer = ((originY + sizeMask) & sizeMask) << sizeShift;
             for (int slotZ = 0; slotZ < size; slotZ++) {
@@ -866,15 +859,70 @@ public final class SnowField {
     }
 
     /**
-     * Marks the cells of one column in the given closed range of y relative to the origin unread, as cells that just
-     * entered the cube, and marks their bricks dirty.
+     * Marks the cells of a box unread, as cells that just entered the cube, and marks their bricks dirty. The box is
+     * given by closed ranges relative to the origin, and is empty when a range is.
      */
-    private void markUnreadRows(int columnCell, int firstLocalY, int lastLocalY) {
-        for (int localY = firstLocalY; localY <= lastLocalY; localY++) {
-            int cell = columnCell | (((originY + localY) & sizeMask) << sizeShift);
+    private void markUnreadBox(int firstX, int lastX, int firstY, int lastY, int firstZ, int lastZ) {
+        if (firstX > lastX || firstY > lastY || firstZ > lastZ) {
+            return;
+        }
+        int slotX = (originX + firstX) & sizeMask;
+        int width = lastX - firstX + 1;
+        int widthToEdge = Math.min(width, size - slotX);
+        for (int localZ = firstZ; localZ <= lastZ; localZ++) {
+            int layer = ((originZ + localZ) & sizeMask) << (2 * sizeShift);
+            for (int localY = firstY; localY <= lastY; localY++) {
+                int row = layer | (((originY + localY) & sizeMask) << sizeShift);
+                markUnread(row + slotX, widthToEdge);
+                markUnread(row, width - widthToEdge);
+            }
+        }
+        int bricksX = brickBits(originX, firstX, lastX);
+        int bricksY = brickBits(originY, firstY, lastY);
+        int bricksZ = brickBits(originZ, firstZ, lastZ);
+        for (int bitsZ = bricksZ; bitsZ != 0; bitsZ &= bitsZ - 1) {
+            for (int bitsY = bricksY; bitsY != 0; bitsY &= bitsY - 1) {
+                int brickRow = (Integer.numberOfTrailingZeros(bitsZ) * bricksPerAxis
+                        + Integer.numberOfTrailingZeros(bitsY)) * bricksPerAxis;
+                for (int bitsX = bricksX; bitsX != 0; bitsX &= bitsX - 1) {
+                    int brickIndex = brickRow + Integer.numberOfTrailingZeros(bitsX);
+                    dirtyBricks[brickIndex >> 6] |= 1L << (brickIndex & 63);
+                }
+            }
+        }
+    }
+
+    /**
+     * Marks a run of neighboring slots along x unread.
+     */
+    private void markUnread(int firstCell, int count) {
+        for (int cell = firstCell; cell < firstCell + count; cell++) {
             distances[cell] = (byte) UNREAD;
             maskSets[cell] = (char) SnowFaces.FULL_MASK_SET;
-            markBrickDirty(cell);
+        }
+    }
+
+    /**
+     * The bricks along one axis that a closed range relative to the origin touches, one bit per slot brick. A field has
+     * at most 256 / BRICK_SIZE of them, which is 32.
+     */
+    private int brickBits(int origin, int first, int last) {
+        int bits = 0;
+        for (int local = first; local <= last; local++) {
+            bits |= 1 << (((origin + local) & sizeMask) >> 3);
+        }
+        return bits;
+    }
+
+    /**
+     * Forgets the heights of columns that just entered the cube, given by closed ranges relative to the origin.
+     */
+    private void forgetColumnHeights(int firstX, int lastX, int firstZ, int lastZ) {
+        for (int localZ = firstZ; localZ <= lastZ; localZ++) {
+            int row = ((originZ + localZ) & sizeMask) << sizeShift;
+            for (int localX = firstX; localX <= lastX; localX++) {
+                columnHeights[((originX + localX) & sizeMask) | row] = UNKNOWN_HEIGHT;
+            }
         }
     }
 

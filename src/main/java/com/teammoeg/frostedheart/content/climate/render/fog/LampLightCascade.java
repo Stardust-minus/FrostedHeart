@@ -404,10 +404,33 @@ public final class LampLightCascade {
      * window, to one value and marks their bricks.
      */
     void fillBox(int lowX, int lowY, int lowZ, int highX, int highY, int highZ, short light, short air) {
+        if (lowX >= highX) {
+            return;
+        }
+        boolean lit = isLit(light);
+        int width = highX - lowX;
+        for (int cell = 0; cell < width; cell++) {
+            fillPattern[cell * CHANNELS] = light;
+            fillPattern[cell * CHANNELS + 1] = air;
+        }
+        int firstSlotX = slotX(lowX);
+        int widthToEdge = Math.min(width, sizeX - firstSlotX);
         for (int cellZ = lowZ; cellZ < highZ; cellZ++) {
+            int slotZ = slotZ(cellZ);
             for (int cellY = lowY; cellY < highY; cellY++) {
-                for (int cellX = lowX; cellX < highX; cellX++) {
-                    put(cellX, cellY, cellZ, light, air);
+                int slotY = slotY(cellY);
+                if (lit || litCellsZ[slotZ] != 0 && litCellsY[slotY] != 0) {
+                    for (int cellX = lowX; cellX < highX; cellX++) {
+                        put(cellX, cellY, cellZ, light, air);
+                    }
+                    continue;
+                }
+                // Nothing in this row holds light and nothing in it will, so the counts of lit cells stay as they are.
+                // Most sections are dark, and this copies each of their rows at once.
+                int row = valueIndex(0, slotY, slotZ);
+                values.put(row + firstSlotX * CHANNELS, fillPattern, 0, widthToEdge * CHANNELS);
+                if (width > widthToEdge) {
+                    values.put(row, fillPattern, 0, (width - widthToEdge) * CHANNELS);
                 }
             }
         }
