@@ -23,6 +23,7 @@ import blusunrize.immersiveengineering.api.multiblocks.blocks.logic.IMultiblockB
 import blusunrize.immersiveengineering.api.multiblocks.blocks.logic.IMultiblockState;
 import com.teammoeg.frostedheart.FHNetwork;
 import com.teammoeg.chorda.network.CMessage;
+import com.teammoeg.chorda.util.CUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerLevel;
@@ -56,7 +57,7 @@ public class HeatNetworkRequestC2SPacket implements CMessage {
             var player = context.get().getSender();
             if (player != null) {
                 ServerLevel level = player.serverLevel();
-                BlockEntity be = level.getBlockEntity(pos);
+                BlockEntity be = CUtils.getExistingTileEntity(level, pos);
 
                 if (be instanceof IMultiblockBE multiblockBE) {
                     IMultiblockState mbState = multiblockBE.getHelper().getState();
