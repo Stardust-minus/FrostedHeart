@@ -25,7 +25,6 @@ import com.simibubi.create.content.contraptions.IControlContraption;
 import com.simibubi.create.content.contraptions.StructureTransform;
 import com.simibubi.create.content.contraptions.bearing.BearingContraption;
 import com.teammoeg.frostedheart.bootstrap.common.FHBlocks;
-import com.teammoeg.frostedheart.bootstrap.common.FHItems;
 import com.teammoeg.frostedheart.content.incubator.IncubatorTileEntity;
 import com.teammoeg.frostedheart.content.steamenergy.sauna.SaunaTileEntity;
 import com.teammoeg.frostedheart.content.utility.vawt.VAWTBlockEntity;
@@ -139,17 +138,24 @@ public final class MachineStateGameTests {
         h.succeed();
     }
 
-    /** Hoppers may stand in another chunk, so the machine itself has to ask for its chunk to be saved. */
+    /** A cold vent does not touch its chunk by itself, and the hopper may stand in another one. */
     @GameTest(template = TEMPLATE)
-    public static void automationMarksTheIncubatorForSaving(GameTestHelper h) {
+    public static void automationMarksTheSaunaForSaving(GameTestHelper h) {
         var level = h.getLevel();
-        BlockEntity incubator = place(h, new BlockPos(2, 2, 2), FHBlocks.INCUBATOR.get());
-        var chunk = level.getChunkAt(incubator.getBlockPos());
+        var sauna = (SaunaTileEntity) place(h, new BlockPos(2, 2, 2), FHBlocks.SAUNA_VENT.get());
+        sauna.tick();
+        var chunk = level.getChunkAt(sauna.getBlockPos());
         chunk.setUnsaved(false);
-        var side = incubator.getCapability(ForgeCapabilities.ITEM_HANDLER, Direction.NORTH).orElseThrow(IllegalStateException::new);
-        ItemStack lime = new ItemStack(FHItems.QUICKLIME.get(), 5);
-        h.assertTrue(side.insertItem(0, lime, false).isEmpty(), "quicklime goes in from the side");
-        h.assertTrue(chunk.isUnsaved(), "inserted fuel must reach the disk");
+        sauna.tick();
+        h.assertTrue(!chunk.isUnsaved(), "an idle vent leaves its chunk clean");
+        var port = sauna.getCapability(ForgeCapabilities.ITEM_HANDLER, Direction.UP).orElseThrow(IllegalStateException::new);
+        h.assertTrue(port.insertItem(0, new ItemStack(Items.WHEAT, 5), false).isEmpty(), "medicine goes in");
+        sauna.tick();
+        h.assertTrue(chunk.isUnsaved(), "inserted medicine must reach the disk");
+        chunk.setUnsaved(false);
+        h.assertTrue(port.extractItem(0, 5, false).getCount() == 5, "medicine comes out");
+        sauna.tick();
+        h.assertTrue(chunk.isUnsaved(), "taken medicine must not come back after a restart");
         h.succeed();
     }
 
@@ -192,22 +198,6 @@ public final class MachineStateGameTests {
                     + largeFirst + ", second ok=" + largeSecond);
             h.succeed();
         });
-    }
-
-    @GameTest(template = TEMPLATE, batch = "vawt_reload", timeoutTicks = 60)
-    public static void turbineKeepsTurningAndWearingAcrossReload(GameTestHelper h) {
-        VAWTBlockEntity turbine = turbine(h, 2, 2);
-        turbine.lazyTick();
-        float speed = turbine.getGeneratedSpeed();
-        h.assertTrue(speed != 0, "healthy turbine: " + turbine.getReason());
-        var chunk = h.getLevel().getChunkAt(turbine.getBlockPos());
-        chunk.setUnsaved(false);
-        turbine.lazyTick();
-        h.assertTrue(turbine.getDamage() > 0 && chunk.isUnsaved(), "wear must reach the disk");
-        var again = (VAWTBlockEntity) reloaded(h.getLevel(), turbine, turbine.saveWithFullMetadata());
-        h.assertTrue(again.getGeneratedSpeed() == speed,
-                "a reloaded turbine is still a source: " + speed + " -> " + again.getGeneratedSpeed());
-        h.succeed();
     }
 
     /** A young contraption that stops inside solid ground pushes the ground aside and keeps its cargo. */

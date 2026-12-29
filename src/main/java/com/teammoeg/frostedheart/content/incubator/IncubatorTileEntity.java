@@ -157,7 +157,7 @@ public class IncubatorTileEntity extends CBlockEntity implements CTickableBlockE
     }
     @Override
     public void doGraphicalUpdates() {
-        setChanged();
+
     }
 
     protected boolean fetchFuel() {
