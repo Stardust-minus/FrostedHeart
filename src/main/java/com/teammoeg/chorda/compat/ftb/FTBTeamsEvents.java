@@ -66,11 +66,15 @@ public class FTBTeamsEvents {
      * <p>
      * Synchronizes data when a player changes teams. Forwards the FTB Teams event
      * as a Chorda PlayerTeamChangedEvent.
+     * <p>
+     * 被踢出的成员可能不在线。离线玩家没有客户端需要同步，上线时会读取新队伍的数据。
+     * A removed member may be offline. There is no client to synchronize then;
+     * the next login reads the new team's data.
      *
      * @param event FTB Teams玩家队伍变更事件 / The FTB Teams player changed team event
      */
     public static void syncDataWhenTeamChange(PlayerChangedTeamEvent event) {
-    	 if (FTBTeamsAPI.api().isManagerLoaded()&&TeamsAPI.getAPI() instanceof FTBTeamsAPIProvider) {
+    	 if (event.getPlayer()!=null&&FTBTeamsAPI.api().isManagerLoaded()&&TeamsAPI.getAPI() instanceof FTBTeamsAPIProvider) {
     		 FTBTeam oldteam=event.getPreviousTeam().map(FTBTeam::new).orElse(null);
     		 FTBTeam team=new FTBTeam(event.getTeam());
     		 
@@ -84,11 +88,15 @@ public class FTBTeamsEvents {
      * <p>
      * Synchronizes data when a team is created. Transfers data from the original team
      * to the new team and fires PlayerTeamChangedEvent for all online members.
+     * <p>
+     * 服务器队伍没有成员，建立它的管理员仍留在原队伍，数据不迁移。
+     * A server team has no members. The operator who creates it stays in the
+     * original team, so nothing is transferred.
      *
      * @param event FTB Teams队伍创建事件 / The FTB Teams team created event
      */
     public static void syncDataWhenTeamCreated(TeamCreatedEvent event) {
-        if (FTBTeamsAPI.api().isManagerLoaded()&&TeamsAPI.getAPI() instanceof FTBTeamsAPIProvider) {
+        if (!event.getTeam().isServerTeam()&&FTBTeamsAPI.api().isManagerLoaded()&&TeamsAPI.getAPI() instanceof FTBTeamsAPIProvider) {
             Team orig = FTBTeamsAPI.api().getManager().getPlayerTeamForPlayerID(event.getCreator().getUUID()).orElse(null);
             AbstractTeam newTeam=new FTBTeam(event.getTeam());
             CTeamDataManager.INSTANCE.transfer(orig.getId(), newTeam);
@@ -110,7 +118,7 @@ public class FTBTeamsEvents {
      * @param event FTB Teams队伍事件 / The FTB Teams team event
      */
     public static void syncDataWhenTeamDeleted(TeamEvent event) {
-        if (FTBTeamsAPI.api().isManagerLoaded()&&TeamsAPI.getAPI() instanceof FTBTeamsAPIProvider) {
+        if (!event.getTeam().isServerTeam()&&FTBTeamsAPI.api().isManagerLoaded()&&TeamsAPI.getAPI() instanceof FTBTeamsAPIProvider) {
             UUID owner = event.getTeam().getOwner();
             Team orig = FTBTeamsAPI.api().getManager().getPlayerTeamForPlayerID(owner).orElse(null);
             AbstractTeam newTeam=new FTBTeam(orig);
