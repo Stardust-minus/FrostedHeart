@@ -59,6 +59,12 @@ public class GasVentTileEntity extends CBlockEntity implements IActiveState, CTi
     }
 
 
+    @Override
+    public void invalidateCaps() {
+        super.invalidateCaps();
+        holder.invalidate();
+    }
+
     private void refreshCapability() {
         LazyOptional<IFluidHandler> oldCap = this.holder;
         this.holder = LazyOptional.of(()->ArrayFluidHandler.fillOnly(input, ()->this.setChanged()));

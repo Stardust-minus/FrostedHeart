@@ -107,7 +107,7 @@ public class SaunaTileEntity extends CBlockEntity implements CTickableBlockEntit
 
     @Override
     public void doGraphicalUpdates() {
-
+        setChanged();
     }
 
     private void findNext(Level l, BlockPos crn, BlockPos orig, Set<BlockPos> poss, Set<BlockPos> edges) {
@@ -224,8 +224,8 @@ public class SaunaTileEntity extends CBlockEntity implements CTickableBlockEntit
         maxTime = nbt.getInt("maxTime");
         if (nbt.contains("effect")) {
             effect = MobEffect.byId(nbt.getInt("effect"));
-            effectDuration = nbt.getInt("duration");
-            effectAmplifier = nbt.getInt("amplifier");
+            effectDuration = nbt.getInt("effectDuration");
+            effectAmplifier = nbt.getInt("effectAmplifier");
         } else {
             effect = null;
             effectDuration = 0;
@@ -371,6 +371,7 @@ public class SaunaTileEntity extends CBlockEntity implements CTickableBlockEntit
 	@Override
 	public void invalidateCaps() {
 		heatcap.invalidate();
+		insertionCap.invalidate();
 		super.invalidateCaps();
 	}
 

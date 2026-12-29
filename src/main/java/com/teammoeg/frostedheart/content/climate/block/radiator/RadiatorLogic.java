@@ -80,6 +80,12 @@ public class RadiatorLogic extends HeatingLogic<RadiatorLogic, RadiatorState> {
 
     }
 
+    /** Clients only learn about the steam they should draw from this packet. */
+    @Override
+    public void onActiveStateChange(IMultiblockContext<RadiatorState> ctx, boolean active) {
+        ctx.requestMasterBESync();
+    }
+
     @Override
     protected void tickShutdown(IMultiblockContext<RadiatorState> ctx) {
 
