@@ -77,16 +77,6 @@ public class VAWTBlockEntity extends GeneratingKineticBlockEntity implements IHa
     }
 
     @Override
-    public void tick() {
-        
-        if (!level.isClientSide) {
-            speedEffect = calcEffect(ModifierType.SPEED);
-            damageEffect = calcEffect(ModifierType.DAMAGE);
-        }
-        super.tick();
-    }
-
-    @Override
     public void lazyTick() {
         if (level.isClientSide) {
             generatable = reason.isEmpty();
@@ -124,6 +114,7 @@ public class VAWTBlockEntity extends GeneratingKineticBlockEntity implements IHa
     private void damage() {
         float dmg = 50 * lazyTickRate * damageEffect;
         damage += CMath.randomValue(level.random, dmg);
+        setChanged();
         if (getDurability()<=0) {
             damaged = true;
             if (!level.isClientSide)
@@ -197,13 +188,13 @@ public class VAWTBlockEntity extends GeneratingKineticBlockEntity implements IHa
         return lastEnvResult = true;
     }
 
-    public static int emptyAreaRange = -1;
+    /** The range that {@link #collectedPos} was built for. */
+    private int emptyAreaRange = -1;
     private List<BlockPos> collectedPos;
     private void collectPos() {
-        if (collectedPos != null && emptyAreaRange == FHConfig.SERVER.VAWT.vawtEmptyAreaRange.get()) {
-            return;
-        }
-        emptyAreaRange = FHConfig.SERVER.VAWT.vawtEmptyAreaRange.get();
+        int range = FHConfig.SERVER.VAWT.vawtEmptyAreaRange.get();
+        if (emptyAreaRange == range) return;
+        emptyAreaRange = range;
         var pos = getBlockPos();
         collectedPos = BlockPos.betweenClosedStream(
                     getBlockPos().offset(-emptyAreaRange, 0, -emptyAreaRange),
@@ -321,6 +312,9 @@ public class VAWTBlockEntity extends GeneratingKineticBlockEntity implements IHa
         this.damage = Math.max(0L, compound.getLong("damage"));
         this.damaged = getDurability() <= 0;
         this.reason = compound.getString("reason");
+        // Create checks the source on the first tick, up to a second before the next environment check.
+        // Until then the saved verdict and speed stand, or the whole shaft network would stop and restart.
+        this.generatable = reason.isEmpty();
         this.speedEffect = compound.getFloat("speed_effect");
         this.damageEffect = compound.getFloat("damage_effect");
         this.wrongPos = BlockPos.of(compound.getLong("wrong_pos"));
