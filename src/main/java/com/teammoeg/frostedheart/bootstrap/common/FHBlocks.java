@@ -1986,6 +1986,7 @@ public class FHBlocks {
             .tag(BlockTags.SNOW)
             .tag(BlockTags.SLABS)
             .tag(FHTags.Blocks.SNOW_MOVEMENT.tag)
+            .loot((lt, block) -> lt.add(block, lt.createSlabItemTable(block)))
             .simpleItem()
             .register();
 
@@ -2645,6 +2646,7 @@ public class FHBlocks {
     public static final BlockEntry<WardrobeBlock> WARDROBE = REGISTRATE.block("wardrobe", WardrobeBlock::new)
             .initialProperties(() -> Blocks.SPRUCE_DOOR)
             .blockstate(FHBlockStateGen.wardrobeState("wardrobe"))
+            .loot((lt, block) -> lt.add(block, lt.createDoorTable(block)))
             .tag(FHTags.Blocks.WOODEN_MACHINES.tag)
             .tag(FHTags.Blocks.NON_MOVABLE.tag)
             .item()

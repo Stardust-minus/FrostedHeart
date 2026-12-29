@@ -25,17 +25,14 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraftforge.items.ItemStackHandler;
 import org.jetbrains.annotations.NotNull;
 
 public class SnowSackSlot extends Slot {
-    private final ItemStack snowSack;
     private final Item slotItem;
     private final SnowSackMenu menu;
 
-    public SnowSackSlot(ItemStackHandler itemHandler, ItemStack snowSack, SnowSackMenu menu, Item slotItem, int xPosition, int yPosition) {
+    public SnowSackSlot(SnowSackMenu menu, Item slotItem, int xPosition, int yPosition) {
         super(new SimpleContainer(2), 0, xPosition, yPosition);
-        this.snowSack = snowSack;
         this.slotItem = slotItem;
         this.menu = menu;
     }
@@ -50,6 +47,7 @@ public class SnowSackSlot extends Slot {
         }
         
         //检查雪袋是否已满
+        ItemStack snowSack = menu.getSnowSack();
         if(snowSack.getItem() instanceof SnowSackItem snowSackItem){
             //袋子不满才可以放
             return SnowSackItem.getSnowAmount(snowSack) <= (snowSackItem.maxSnowAmount() - snowPerItem);
@@ -60,13 +58,13 @@ public class SnowSackSlot extends Slot {
     @Override
     public boolean mayPickup(Player player) {
         // 只有当雪袋中有足够的雪时才能取走物品
-        return SnowSackItem.getSnowAmount(snowSack) >= SnowSackItem.snowPerItem(slotItem);
+        return SnowSackItem.getSnowAmount(menu.getSnowSack()) >= SnowSackItem.snowPerItem(slotItem);
     }
 
     @Override
     public ItemStack getItem() {
         // 根据槽位索引返回对应的物品
-        int snowAmount = SnowSackItem.getSnowAmount(snowSack);
+        int snowAmount = SnowSackItem.getSnowAmount(menu.getSnowSack());
         int maxStackSize = slotItem.getMaxStackSize();
         // 显示可以取出的物品数量
         int itemCount = Math.min(maxStackSize, snowAmount / SnowSackItem.snowPerItem(slotItem));
@@ -74,24 +72,10 @@ public class SnowSackSlot extends Slot {
     }
 
     /**
-     * 仅用于{@link SnowSackMenu}中的quickMoveStack方法
-     * @param stack
+     * 显示内容由雪袋的雪量算出，这里不改雪量。服务端同步槽位时也会调用本方法，真正的雪量由{@link SnowSackMenu}的雪量数据槽同步。
      */
     @Override
     public void set(ItemStack stack) {
-        // 对于SnowSackSlot，我们不直接设置物品，而是根据数量变化调整雪量
-        int snowAmount = SnowSackItem.getSnowAmount(snowSack);
-        int maxStackSize = slotItem.getMaxStackSize();
-        
-        // 获取原来显示的数量
-        int oldCount = Math.min(maxStackSize, snowAmount / SnowSackItem.snowPerItem(slotItem));
-        
-        // 计算数量差并相应调整雪量
-        int countDiff = oldCount - stack.getCount();
-        if (countDiff != 0) {
-            SnowSackItem.removeSnow(snowSack, countDiff * SnowSackItem.snowPerItem(slotItem));
-        }
-        
         this.setChanged();
     }
 
@@ -101,16 +85,14 @@ public class SnowSackSlot extends Slot {
         // 如果是雪球或雪块，将其转换为雪并存储到雪袋中
         if (SnowSackItem.snowPerItem(stack.getItem()) > 0) {
             int count = stack.getCount();
-            int converted = SnowSackItem.convertItemToSnow(snowSack, stack.getItem(), count);
+            int converted = SnowSackItem.convertItemToSnow(menu.getSnowSack(), stack.getItem(), count);
             int remaining = count - (converted / SnowSackItem.snowPerItem(stack.getItem()));
 
             // 清空物品堆栈
             stack.setCount(Math.max(remaining, 0));
             
             // 更新菜单中的雪数量显示
-            if (menu != null) {
-                menu.updateSnowAmount();
-            }
+            menu.updateSnowAmount();
         }
         // 如果不是雪相关物品，则使用默认行为
         else {
@@ -121,12 +103,10 @@ public class SnowSackSlot extends Slot {
     @Override
     public @NotNull ItemStack remove(int amount) {
         // 从雪袋中取出雪并转换为物品
-        ItemStack result = SnowSackItem.createSnowItems(snowSack, slotItem, amount);
+        ItemStack result = SnowSackItem.createSnowItems(menu.getSnowSack(), slotItem, amount);
         
         // 更新菜单中的雪数量显示
-        if (menu != null) {
-            menu.updateSnowAmount();
-        }
+        menu.updateSnowAmount();
         
         return result;
     }
@@ -136,18 +116,14 @@ public class SnowSackSlot extends Slot {
     public void onTake(@NotNull Player player, @NotNull ItemStack stack) {
         super.onTake(player, stack);
         // 更新菜单中的雪数量显示
-        if (menu != null) {
-            menu.updateSnowAmount();
-        }
+        menu.updateSnowAmount();
     }
     
     @Override
     public void setChanged() {
         super.setChanged();
         // 当槽位发生变化时更新雪数量显示
-        if (menu != null) {
-            menu.updateSnowAmount();
-        }
+        menu.updateSnowAmount();
     }
 
     @Override
@@ -155,7 +131,8 @@ public class SnowSackSlot extends Slot {
         if (pStack.isEmpty() || !this.mayPlace(pStack)) {
             return pStack;
         }
-        if(this.snowSack.getItem() instanceof SnowSackItem snowSackItem){
+        ItemStack snowSack = menu.getSnowSack();
+        if(snowSack.getItem() instanceof SnowSackItem snowSackItem){
             int spaceLeft = snowSackItem.maxSnowAmount() - SnowSackItem.getSnowAmount(snowSack);
             //计算可以放进袋子的最大物品数量
             int itemAmountCanPut = Math.min(pIncrement, Math.min(pStack.getCount(), spaceLeft / SnowSackItem.snowPerItem(pStack.getItem())));

@@ -363,6 +363,24 @@ public class CuriosityEntity extends Monster {
         return InteractionResult.PASS;
     }
 
+    /**
+     * 火系伤害可能先于燃尽计时打空血量（岩浆约 2 秒），同样按被火驱散结算；其他死因也要收回场地方块。
+     * <p>
+     * Fire can empty the core's health before the burn timer ends (lava needs about two seconds): that is the
+     * same victory. Any other death still takes the arena blocks down.
+     */
+    @Override
+    public void die(DamageSource source) {
+        if (this.level() instanceof ServerLevel sl && !this.isRemoved()) {
+            if (this.phase == CuriosityPhase.EXPOSED && source.is(DamageTypeTags.IS_FIRE)) {
+                disperse(sl, FHConfig.SERVER.CURIOSITY);
+                return;
+            }
+            this.arena.restoreAll(sl);
+        }
+        super.die(source);
+    }
+
     @Override
     public void onRemovedFromWorld() {
         if (this.level() instanceof ServerLevel sl) {

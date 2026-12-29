@@ -56,18 +56,20 @@ public class SnowBreakerItem extends FHBaseItem {
         var state = level.getBlockState(pos);
         var player = context.getPlayer();
         if (context.getHand() == InteractionHand.MAIN_HAND && state.is(BlockTags.SNOW)) {
+            ItemStack tool = context.getItemInHand();
             if (player instanceof ServerPlayer sp) {
                 // 麻酱的史诗级甜美大粪坑：使用betweenClosedStream里的坐标前先immutable，否则可能会出现意料之外的行为
                 BlockPos.betweenClosedStream(pos.offset(-1, 0, -1), pos.offset(1, 1, 1))
                         .forEach(pos2 -> {
                             var p = pos2.immutable();
                             var s = level.getBlockState(p);
-                            if (s.is(BlockTags.SNOW)) {
+                            // 工具中途损坏后停手，否则剩下的雪会以空手破坏，不掉落
+                            if (!tool.isEmpty() && s.is(BlockTags.SNOW)) {
                                 sp.gameMode.destroyBlock(p);
                             }
                         });
                 if (!player.isCreative()) {
-                    player.getCooldowns().addCooldown(context.getItemInHand().getItem(), 10);
+                    player.getCooldowns().addCooldown(this, 10);
                 }
                 level.playSound(player, pos, state.getSoundType().getBreakSound(), SoundSource.BLOCKS);
                 return InteractionResult.SUCCESS;
@@ -80,6 +82,8 @@ public class SnowBreakerItem extends FHBaseItem {
                             }
                         });
                 l.playLocalSound(pos, state.getSoundType().getBreakSound(), SoundSource.BLOCKS, 1, 1, true);
+                // 与服务端一致，否则客户端会接着使用副手物品，例如把火把放出去
+                return InteractionResult.SUCCESS;
             }
         }
         return super.useOn(context);

@@ -14,6 +14,8 @@
 - 能量塔的解析场在环境气温回退中提供保底，取当地自然温度加上该位置的塔温升。篝火和塔同时工作时，这个回退取当地空气温度与保底中的较高值。参见[能量塔供热](heat-production-and-network.md#generator-gameplay-floor)。
 - 以默认小麦 `plant_temperature/wheat.json` 为例，−5～35°C 存活，5～30°C 可生长，15～24°C 最适合生长，边界值包含在范围内。光照和露天冰雪天气也会影响生长和存活。温度不适导致的随机死亡还要通过配方 `heat_capacity` 的概率判定，小麦每次符合条件的死亡检查有 1/10 概率枯死。保温肥料调整最低阈值，仍显示实际生长温度。
 
+`ClimateBlockUpdates.wither` 处理温度致死后的残留。双格植物整株枯死，残留放在下半格。配方残留为枯灌木时，土壤在 `#minecraft:dead_bush_may_place_on` 中则直接放置，普通耕地属于此类。施肥耕地先变成泥土再放置。其他承托方块保持不变且不留枯灌木，例如下界疣下的灵魂沙，或南瓜下的箱子。
+
 ## 肥料与收成
 
 `frostedheart:vertical_fertilizable_crops` 方块 tag 默认包含甘蔗和 IE 大麻。只有属于这个 tag 的连续同种方块会沿竖直方向向下寻找根部，根部下方的施肥泥土和施肥耕地均可提供肥料。tag 只声明根部定位规则，不为任意新作物自动提供成熟度适配。
@@ -53,6 +55,10 @@
 ## 棉花
 
 `frostedheart:cotton` 为八阶段耕地作物，以 `frostedheart:cotton_seeds` 种植，支持骨粉和现有作物肥料。未成熟破坏掉落一粒种子；成熟掉落两粒种子及 1～3 个 `frostedheart:cotton_fiber`（`forge:fibers`）。温度配方 `plant_temperature/cotton.json` 设定的基础存活温度为 0～40°C，自然生长温度为 16～34°C，骨粉催熟温度为 22～30°C，生长周期为七天。种子暂通过创造模式获取，未增加自然生成或配方。
+
+## 施肥耕地变回泥土
+
+踩踏、干涸和被方块压住都通过 `FertilizedFarmlandBlock.turnToDirt` 变成施肥泥土，保留肥料类型和等级，储量减一，减到零才变成普通泥土。
 
 ## 施肥耕地的湿润肥沃度
 

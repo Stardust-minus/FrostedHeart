@@ -15,8 +15,12 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.FarmBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.levelgen.Heightmap;
@@ -183,27 +187,42 @@ public final class ClimateBlockUpdates {
     }
 
     // Plants should go separately
-    private static boolean updatePlantBasedOnTemperature(ServerLevel level, BlockPos pos, PlantTempData selfData) {
+    static boolean updatePlantBasedOnTemperature(ServerLevel level, BlockPos pos, PlantTempData selfData) {
         int heatCapacity = selfData.heatCapacity();
         if (!selfData.willDie() || heatCapacity <= 0) return false;
         var selfStatus = WorldTemperature.checkPlantStatus(level, pos, selfData);
         if (selfStatus.willDie() && level.getRandom().nextInt(heatCapacity) == 0)
         {
-            var dead = selfData.dead();
-            BlockPos belowPos = pos.below();
-            BlockState belowBlockState = level.getBlockState(belowPos);
-
-            if (dead == Blocks.DEAD_BUSH
-                    && !belowBlockState.isAir()
-                    && !belowBlockState.is(BlockTags.DEAD_BUSH_MAY_PLACE_ON))
-            {
-                level.setBlockAndUpdate(belowPos, Blocks.DIRT.defaultBlockState());
-            }
-
-            level.setBlockAndUpdate(pos, dead.defaultBlockState());
+            wither(level, pos, selfData.dead());
             return true;
         }
         return false;
+    }
+
+    /**
+     * Replaces a dead plant with its remains. A tall plant dies as a whole, from its lower half.
+     * Farmland that cannot hold a dead bush becomes dirt. Any other support stays as it is, for example
+     * the soul sand under nether wart or the chest under a pumpkin, and no bush is placed there.
+     */
+    private static void wither(ServerLevel level, BlockPos pos, Block dead) {
+        BlockState plant = level.getBlockState(pos);
+        BlockPos base = pos;
+        if (plant.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)
+                && plant.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF) == DoubleBlockHalf.UPPER
+                && level.getBlockState(pos.below()).is(plant.getBlock())) {
+            base = pos.below();
+        }
+        BlockState remains = dead.defaultBlockState();
+        BlockPos soilPos = base.below();
+        BlockState soil = level.getBlockState(soilPos);
+        if (dead == Blocks.DEAD_BUSH && !soil.is(BlockTags.DEAD_BUSH_MAY_PLACE_ON)) {
+            if (soil.getBlock() instanceof FarmBlock) {
+                level.setBlockAndUpdate(soilPos, Blocks.DIRT.defaultBlockState());
+            } else {
+                remains = Blocks.AIR.defaultBlockState();
+            }
+        }
+        level.setBlockAndUpdate(base, remains);
     }
 
 

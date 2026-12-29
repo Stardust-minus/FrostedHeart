@@ -38,6 +38,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -97,10 +98,22 @@ public class WardrobeBlock extends CBlock implements CEntityBlock<WardrobeBlockE
     }
 
     public void playerWillDestroy(Level pLevel, BlockPos pPos, BlockState pState, Player pPlayer) {
-        if (!pLevel.isClientSide) {
-            preventOtherPartDrop(pLevel, pPos, pState, pPlayer);
+        if (!pLevel.isClientSide && pPlayer.isCreative()) {
+            preventLowerPartDrop(pLevel, pPos, pState, pPlayer);
         }
         super.playerWillDestroy(pLevel, pPos, pState, pPlayer);
+    }
+
+    /** Whatever removes one half, the other goes with it. Only the lower half has loot, so one wardrobe drops. */
+    @Override
+    public BlockState updateShape(BlockState pState, Direction pFacing, BlockState pFacingState, LevelAccessor pLevel,
+                                  BlockPos pCurrentPos, BlockPos pFacingPos) {
+        DoubleBlockHalf half = pState.getValue(HALF);
+        Direction other = half == DoubleBlockHalf.LOWER ? Direction.UP : Direction.DOWN;
+        if (pFacing == other && !(pFacingState.is(this) && pFacingState.getValue(HALF) != half)) {
+            return Blocks.AIR.defaultBlockState();
+        }
+        return super.updateShape(pState, pFacing, pFacingState, pLevel, pCurrentPos, pFacingPos);
     }
 
     @Override
@@ -122,24 +135,19 @@ public class WardrobeBlock extends CBlock implements CEntityBlock<WardrobeBlockE
 		super.onRemove(pState, pLevel, pPos, pNewState, pIsMoving);
 	}
 
-	// Drop the bottom part of the door when broken in creative mode
-    public static void preventOtherPartDrop(Level pLevel, BlockPos pPos, BlockState pState, Player pPlayer) {
-        DoubleBlockHalf doubleblockhalf = pState.getValue(HALF);
-        
-        if (doubleblockhalf == DoubleBlockHalf.UPPER) {
+    /**
+     * Creative mining gives no item. Only the lower half has loot, so it is removed without drops when the upper half is
+     * mined; when the lower half itself is mined, {@link #updateShape} removes the upper half, which drops nothing.
+     * Same rule as vanilla's {@link DoublePlantBlock} and {@link DoorBlock}.
+     */
+    private static void preventLowerPartDrop(Level pLevel, BlockPos pPos, BlockState pState, Player pPlayer) {
+        if (pState.getValue(HALF) == DoubleBlockHalf.UPPER) {
             BlockPos blockpos = pPos.below();
             BlockState blockstate = pLevel.getBlockState(blockpos);
             if (blockstate.is(pState.getBlock()) && blockstate.getValue(HALF) == DoubleBlockHalf.LOWER) {
                 BlockState blockstate1 = blockstate.getFluidState().is(Fluids.WATER) ? Blocks.WATER.defaultBlockState() : Blocks.AIR.defaultBlockState();
                 pLevel.setBlock(blockpos, blockstate1, 35);
                 pLevel.levelEvent(pPlayer, 2001, blockpos, Block.getId(blockstate));
-            }
-        } else if (doubleblockhalf == DoubleBlockHalf.LOWER) {
-            BlockState blockstate2 = pLevel.getBlockState(pPos.above());
-            if (blockstate2.is(pState.getBlock()) && blockstate2.getValue(HALF) == DoubleBlockHalf.UPPER) {
-                BlockState blockstate3 = blockstate2.getFluidState().is(Fluids.WATER) ? Blocks.WATER.defaultBlockState() : Blocks.AIR.defaultBlockState();
-                pLevel.setBlock(pPos.above(), blockstate3, 35);
-                pLevel.levelEvent(pPlayer, 2001, pPos.above(), Block.getId(blockstate2));
             }
         }
     }
@@ -209,17 +217,23 @@ public class WardrobeBlock extends CBlock implements CEntityBlock<WardrobeBlockE
             return DoorHingeSide.RIGHT;
         }
     }
-    public static void setOpened(Level pLevel,BlockPos pPos,@Nullable BlockState pState,@Nullable Player pPlayer,boolean isOpen) {
-    	if(pState==null)
-    		pState=pLevel.getBlockState(pPos);
+    /**
+     * Opens or closes both halves that still exist. A menu can close after its wardrobe was broken or unloaded:
+     * then nothing may be placed, loaded or looked up on another block's state.
+     */
+    public static void setOpened(Level pLevel,BlockPos pPos,@Nullable Player pPlayer,boolean isOpen) {
+        if (!pLevel.isLoaded(pPos)) return;
+        BlockState pState = pLevel.getBlockState(pPos);
+        if (!(pState.getBlock() instanceof WardrobeBlock)) return;
         pState = pState.setValue(OPEN,isOpen);
         pLevel.setBlock(pPos, pState, 10);
         // Get the top/bottom state based on the current state
         BlockPos otherHalfPos = pState.getValue(HALF) == DoubleBlockHalf.LOWER ? pPos.above() : pPos.below();
         BlockState otherHalf = pLevel.getBlockState(otherHalfPos);
         // Cycle the other half
-        otherHalf = otherHalf.setValue(OPEN,isOpen);
-        pLevel.setBlock(otherHalfPos, otherHalf, 10);
+        if (otherHalf.is(pState.getBlock()) && otherHalf.getValue(HALF) != pState.getValue(HALF)) {
+            pLevel.setBlock(otherHalfPos, otherHalf.setValue(OPEN,isOpen), 10);
+        }
         if(pPlayer!=null) {
         	playSound(pPlayer, pLevel, pPos, pState.getValue(OPEN));
         	pLevel.gameEvent(pPlayer, isOpen ? GameEvent.BLOCK_OPEN : GameEvent.BLOCK_CLOSE, pPos);
@@ -228,7 +242,7 @@ public class WardrobeBlock extends CBlock implements CEntityBlock<WardrobeBlockE
     // Open/Close when right-clicked
     public InteractionResult use(BlockState pState, Level pLevel, BlockPos pPos, Player pPlayer, InteractionHand pHand, BlockHitResult pHit) {
     	if(pPlayer instanceof FakePlayer)return InteractionResult.PASS;
-    	setOpened(pLevel,pPos,pState,pPlayer,true);
+    	setOpened(pLevel,pPos,pPlayer,true);
         if (!pLevel.isClientSide) {
             // Open the Wardrobe GUI
         	BlockPos masterPos=getMasterPos(pPos,pState);

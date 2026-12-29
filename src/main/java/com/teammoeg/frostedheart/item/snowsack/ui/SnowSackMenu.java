@@ -19,7 +19,6 @@
 
 package com.teammoeg.frostedheart.item.snowsack.ui;
 
-import com.teammoeg.chorda.client.ClientUtils;
 import com.teammoeg.frostedheart.bootstrap.common.FHMenuTypes;
 import com.teammoeg.frostedheart.item.snowsack.SnowSackItem;
 import net.minecraft.network.FriendlyByteBuf;
@@ -34,30 +33,38 @@ import net.minecraft.world.inventory.DataSlot;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraftforge.fml.loading.FMLEnvironment;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.Optional;
 
 //不建议开发时参考此类
 public class SnowSackMenu extends AbstractContainerMenu {
-    private final ItemStack snowSack;
+    /** 雪袋所在的玩家物品栏槽位。只记位置，不记物品对象：创造模式和容器同步都会换掉槽位里的对象 */
+    private final Slot sackSlot;
+    private final Player player;
     private final DataSlot snowAmount;
     private final DataSlot autoPickupEnabled;
     private final DataSlot deleteOverflowEnabled;
+    /** 上次播放声音时的雪量 */
+    private int heardSnowAmount;
 
     // 用于客户端构造
     public SnowSackMenu(int windowId, Inventory playerInventory, FriendlyByteBuf data) {
-        this(windowId, playerInventory, playerInventory.player.inventoryMenu.getSlot(data.readInt()).getItem());
+        this(windowId, playerInventory, data.readInt());
     }
 
-    public SnowSackMenu(int windowId, Inventory playerInventory, ItemStack snowSack) {
+    /**
+     * @param sackSlotIndex 雪袋在 {@link Player#inventoryMenu} 中的槽位编号
+     */
+    public SnowSackMenu(int windowId, Inventory playerInventory, int sackSlotIndex) {
         super(FHMenuTypes.SNOW_SACK.get(), windowId);
-        this.snowSack = snowSack;
-        
+        this.player = playerInventory.player;
+        this.sackSlot = player.inventoryMenu.getSlot(sackSlotIndex);
+        ItemStack snowSack = getSnowSack();
+
         // 添加雪球和雪块槽位（横向排列）
-        this.addSlot(new SnowSackSlot(null, snowSack, this, Items.SNOWBALL, 70, 35)); // 雪球槽位
-        this.addSlot(new SnowSackSlot(null, snowSack, this, Items.SNOW_BLOCK, 98, 35)); // 雪块槽位
+        this.addSlot(new SnowSackSlot(this, Items.SNOWBALL, 70, 35)); // 雪球槽位
+        this.addSlot(new SnowSackSlot(this, Items.SNOW_BLOCK, 98, 35)); // 雪块槽位
 
         // 添加玩家物品栏槽位
         for (int i = 0; i < 3; i++) {
@@ -80,7 +87,19 @@ public class SnowSackMenu extends AbstractContainerMenu {
         }
         
         // 创建数据槽用于同步雪的数量和自动拾取设置
-        this.snowAmount = DataSlot.standalone();
+        // 雪量直接读写雪袋。副手槽不在本菜单里，雪袋物品不会随菜单同步，客户端的雪袋只能靠这个数值跟上服务端
+        this.snowAmount = new DataSlot() {
+            @Override
+            public int get() {
+                return SnowSackItem.getSnowAmount(getSnowSack());
+            }
+
+            @Override
+            public void set(int amount) {
+                SnowSackItem.setSnowAmount(getSnowSack(), amount);
+                updateSnowAmount();
+            }
+        };
         this.autoPickupEnabled = DataSlot.standalone();
         this.deleteOverflowEnabled = DataSlot.standalone();
         this.addDataSlot(this.snowAmount);
@@ -88,19 +107,36 @@ public class SnowSackMenu extends AbstractContainerMenu {
         this.addDataSlot(this.deleteOverflowEnabled);
 
         // 初始化数据
-        this.snowAmount.set(SnowSackItem.getSnowAmount(snowSack));
+        this.heardSnowAmount = getSnowAmount();
         this.autoPickupEnabled.set(SnowSackItem.isAutoPickupEnabled(snowSack) ? 1 : 0);
         this.deleteOverflowEnabled.set(SnowSackItem.isDeleteOverflowEnabled(snowSack) ? 1 : 0);
     }
 
+    /**
+     * @return 打开的雪袋现在的物品堆，雪袋已不在原槽位时返回空
+     */
+    public ItemStack getSnowSack() {
+        ItemStack stack = sackSlot.getItem();
+        return stack.getItem() instanceof SnowSackItem ? stack : ItemStack.EMPTY;
+    }
+
     @Override
     public boolean stillValid(@NotNull Player player) {
-        return !snowSack.is(Items.AIR);
+        return !getSnowSack().isEmpty();
+    }
+
+    /**
+     * 原版拖拽分发按“显示数量 + 分到的数量”整体写回槽位，对按雪量换算的槽位会凭空增加雪。
+     */
+    @Override
+    public boolean canDragTo(@NotNull Slot slot) {
+        return !(slot instanceof SnowSackSlot);
     }
 
     @Override
     public @NotNull ItemStack quickMoveStack(@NotNull Player player, int index) {
         ItemStack itemStack = ItemStack.EMPTY;
+        ItemStack snowSack = getSnowSack();
         Slot slot = this.slots.get(index);
 
         if (slot.hasItem()) {
@@ -121,8 +157,7 @@ public class SnowSackMenu extends AbstractContainerMenu {
                     SnowSackItem.removeSnow(snowSack, transferredAmount * SnowSackItem.snowPerItem(itemStack.getItem()));
                 }
 
-                // 确保雪的数量同步更新
-                setSnowAmount(SnowSackItem.getSnowAmount(snowSack));
+                onSnowMoved();
 
                 // 返回EMPTY以防止重复调用
                 return ItemStack.EMPTY;
@@ -143,8 +178,7 @@ public class SnowSackMenu extends AbstractContainerMenu {
                         slot.set(ItemStack.EMPTY);
                     }
                     
-                    // 更新显示的雪数量
-                    setSnowAmount(SnowSackItem.getSnowAmount(snowSack));
+                    onSnowMoved();
                     return ItemStack.EMPTY;
                 }
                 
@@ -176,18 +210,20 @@ public class SnowSackMenu extends AbstractContainerMenu {
         return itemStack;
     }
     
-    // 更新雪的数量显示
+    /**
+     * 雪量与上次不同时播放声音。显示的雪量总是取自雪袋，不需要另外更新。
+     */
     public void updateSnowAmount() {
-        int sack = SnowSackItem.getSnowAmount(snowSack);
-        if (this.snowAmount.get() != sack) {
-            setSnowAmount(sack);
+        if (heardSnowAmount != getSnowAmount()) {
+            onSnowMoved();
         }
     }
 
-    public void setSnowAmount(int amount) {
-        this.snowAmount.set(amount);
-        if (FMLEnvironment.dist.isClient()) {
-            ClientUtils.getPlayer().playSound(SoundEvents.POWDER_SNOW_PLACE, 0.8F, 0.8F + ClientUtils.getPlayer().getRandom().nextFloat()*0.2F);
+    private void onSnowMoved() {
+        heardSnowAmount = getSnowAmount();
+        // 单人游戏的服务端也在客户端进程里，声音引擎只能由客户端线程调用
+        if (player.level().isClientSide) {
+            player.playSound(SoundEvents.POWDER_SNOW_PLACE, 0.8F, 0.8F + player.getRandom().nextFloat()*0.2F);
         }
     }
     
@@ -206,13 +242,13 @@ public class SnowSackMenu extends AbstractContainerMenu {
     }
 
     public int getMaxSnowAmount() {
-        return SnowSackItem.getMaxSnowAmount(snowSack);
+        return SnowSackItem.getMaxSnowAmount(getSnowSack());
     }
     
     // 切换自动拾取设置
     public void toggleAutoPickup() {
         boolean newValue = !isAutoPickupEnabled();
-        SnowSackItem.setAutoPickup(snowSack, newValue);
+        SnowSackItem.setAutoPickup(getSnowSack(), newValue);
         this.autoPickupEnabled.set(newValue ? 1 : 0);
         // 确保更改同步到客户端
         this.broadcastChanges();
@@ -220,7 +256,7 @@ public class SnowSackMenu extends AbstractContainerMenu {
 
     public void toggleDeleteOverflow() {
         boolean newValue = !isDeleteOverflowEnabled();
-        SnowSackItem.setDeleteOverflow(snowSack, newValue);
+        SnowSackItem.setDeleteOverflow(getSnowSack(), newValue);
         this.deleteOverflowEnabled.set(newValue ? 1 : 0);
         // 确保更改同步到客户端
         this.broadcastChanges();
@@ -228,12 +264,19 @@ public class SnowSackMenu extends AbstractContainerMenu {
 
     @Override
     public void clicked(int pSlotId, int pButton, @NotNull ClickType pClickType, @NotNull Player pPlayer) {
+        // 数字键和副手键直接读写物品栏，会绕过 LockedSlot 把打开的雪袋换走
+        if (pClickType == ClickType.SWAP && sackSlot.container == pPlayer.getInventory()
+                && sackSlot.getContainerSlot() == pButton) {
+            return;
+        }
         if(pSlotId < 0 || pSlotId >= this.slots.size()){
             super.clicked(pSlotId, pButton, pClickType, pPlayer);
             return;
         }
         if(! (getSlot(pSlotId) instanceof SnowSackSlot)){
             super.clicked(pSlotId, pButton, pClickType, pPlayer);
+            // 拿着雪右击雪袋时，SnowSackItem 已经播放过声音
+            heardSnowAmount = getSnowAmount();
             return;
         }
         if(pClickType == ClickType.PICKUP){

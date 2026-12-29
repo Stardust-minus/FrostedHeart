@@ -128,7 +128,7 @@ public class WardrobeMenu extends CBlockEntityMenu<WardrobeBlockEntity> {
 	public void removed(Player pPlayer) {
 		super.removed(pPlayer);
 		if (pPlayer instanceof ServerPlayer) {
-			WardrobeBlock.setOpened(blockEntity.getLevel(),blockEntity.getBlockPos(),blockEntity.getBlockState(),pPlayer,false);
+			WardrobeBlock.setOpened(blockEntity.getLevel(),blockEntity.getBlockPos(),pPlayer,false);
 		}
 	}
 }

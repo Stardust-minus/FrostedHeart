@@ -44,8 +44,9 @@ public record C2SOpenSnowSackScreenMessage(int index) implements CMessage{
 		context.get().enqueueWork(()->{
 			var player = context.get().getSender();
 			if (player != null) {
-				var item = player.inventoryMenu.getSlot(index).getItem();
-				if (item.getItem() instanceof SnowSackItem) {
+				var slot = player.inventoryMenu.getSlot(index);
+				// Items in the crafting grid move as soon as another menu opens.
+				if (slot.container == player.getInventory() && slot.getItem().getItem() instanceof SnowSackItem) {
 					NetworkHooks.openScreen(player, new SnowSackMenuProvider(player, index), buf -> buf.writeInt(index));
 				}
 			}

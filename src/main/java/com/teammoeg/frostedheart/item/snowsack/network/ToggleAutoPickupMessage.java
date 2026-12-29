@@ -24,7 +24,6 @@ import com.teammoeg.frostedheart.item.snowsack.ui.SnowSackMenu;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraftforge.network.NetworkEvent;
 
-import java.util.Objects;
 import java.util.function.Supplier;
 
 /**
@@ -44,10 +43,13 @@ public class ToggleAutoPickupMessage implements CMessage {
 
     @Override
     public void handle(Supplier<NetworkEvent.Context> context) {
-        if(context.get().getSender() != null){
-            if(Objects.requireNonNull(context.get().getSender()).containerMenu instanceof SnowSackMenu snowSackMenu){
+        // 菜单和物品只能在服务端主线程修改
+        context.get().enqueueWork(() -> {
+            var player = context.get().getSender();
+            if (player != null && player.containerMenu instanceof SnowSackMenu snowSackMenu) {
                 snowSackMenu.toggleAutoPickup();
             }
-        }
+        });
+        context.get().setPacketHandled(true);
     }
 }
