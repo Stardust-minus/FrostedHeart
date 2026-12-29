@@ -19,6 +19,7 @@ public final class SectionSnapshotCache {
         private final boolean missing;
         private volatile long expiresAt;
         private volatile boolean retired;
+        private volatile boolean dirty;
         private final CompletableFuture<Snapshot> ready = CompletableFuture.completedFuture(this);
         private Snapshot(byte[] cells,long expiresAt,int grace,boolean missing) {
             this.cells=cells;this.expiresAt=expiresAt;this.grace=grace;this.missing=missing;
@@ -27,6 +28,9 @@ public final class SectionSnapshotCache {
         public long expiresAt() { return expiresAt; }
         public long removeAt() { return expiresAt+grace; }
         public boolean retired() { return retired; }
+        /** Whether a block in reach changed after this copy was made. */
+        public boolean dirty() { return dirty; }
+        private void markDirty(long deadline) { dirty=true;expiresAt=Math.min(expiresAt,deadline); }
         public boolean missing() { return missing; }
     }
     private static final class Pending {
@@ -69,12 +73,12 @@ public final class SectionSnapshotCache {
     /** Dirty writes shorten the deadline, never extend it or restart an existing grace period. */
     public synchronized void markDirty(long section,long gameTick) {
         Snapshot snapshot=entries.get(section);
-        if(snapshot!=null)snapshot.expiresAt=Math.min(snapshot.expiresAt,gameTick+dirtyTtl);
+        if(snapshot!=null)snapshot.markDirty(gameTick+dirtyTtl);
     }
     public synchronized void markMatchingDirty(java.util.function.LongPredicate matches,long gameTick){
-        entries.forEach((key,snapshot)->{if(matches.test(key))snapshot.expiresAt=Math.min(snapshot.expiresAt,gameTick+dirtyTtl);});
+        entries.forEach((key,snapshot)->{if(matches.test(key))snapshot.markDirty(gameTick+dirtyTtl);});
     }
-    public synchronized void markAllDirty(long gameTick){for(Snapshot snapshot:entries.values())snapshot.expiresAt=Math.min(snapshot.expiresAt,gameTick+dirtyTtl);}
+    public synchronized void markAllDirty(long gameTick){for(Snapshot snapshot:entries.values())snapshot.markDirty(gameTick+dirtyTtl);}
     public synchronized void advance(long gameTick) {
         if(closed)return;
         if(gameTick<now)invalidateAll();
