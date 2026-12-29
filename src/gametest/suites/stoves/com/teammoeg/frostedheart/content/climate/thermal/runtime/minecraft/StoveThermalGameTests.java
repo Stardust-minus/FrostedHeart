@@ -90,7 +90,9 @@ public final class StoveThermalGameTests {
         h.startSequence().thenWaitUntil(() -> {
             // Both prepaid ticks and their expiry occur strictly between consecutive 20-tick transport cuts.
             // The cuts count from the start of the runtime, not from a multiple of the game time.
-            long lastCut = read(MinecraftThermalInput.active(level), "lastCutTick");
+            var runtime = MinecraftThermalInput.active(level);
+            h.assertTrue(runtime != null, "waiting for the thermal runtime");
+            long lastCut = read(runtime, "lastCutTick");
             h.assertTrue(level.getGameTime() - lastCut == 3, "waiting for the middle of a producer interval");
         }).thenExecute(() -> use(level, user, gas, Direction.UP, .8, 3.8 / 16, .5))
         .thenIdle(1).thenExecute(() -> {

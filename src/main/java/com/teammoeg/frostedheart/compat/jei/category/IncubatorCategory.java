@@ -122,9 +122,11 @@ public class IncubatorCategory implements IRecipeCategory<IncubateRecipe> {
 		
 		builder.addSlot(RecipeIngredientRole.INPUT, 30, 48).addItemStack(FHItems.QUICKLIME.asStack());
 		
-		builder.addSlot(recipe.consume_catalyst?RecipeIngredientRole.INPUT:RecipeIngredientRole.CATALYST, 12, 13)
-		.addItemStacks(Arrays.asList(recipe.catalyst.getMatchingStacks()))
-		.addTooltipCallback((v,t)->{if(recipe.consume_catalyst)t.add(Lang.translateGui("not_consume"));});
+		// The catalyst is optional, for example in the saltpeter soil recipe.
+		if (recipe.catalyst != null)
+			builder.addSlot(recipe.consume_catalyst?RecipeIngredientRole.INPUT:RecipeIngredientRole.CATALYST, 12, 13)
+			.addItemStacks(Arrays.asList(recipe.catalyst.getMatchingStacks()))
+			.addTooltipCallback((v,t)->{if(!recipe.consume_catalyst)t.add(Lang.translateGui("not_consume"));});
 		
 		builder.addSlot(RecipeIngredientRole.INPUT, 30, 13).addItemStacks(Arrays.asList(recipe.input.getMatchingStacks()))
 		.addTooltipCallback((v,t)->{if(recipe.isFood)t.add(Lang.translateGui("any_food"));});
