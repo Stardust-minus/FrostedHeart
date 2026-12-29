@@ -114,6 +114,7 @@
     "registrate.RegistrateBlockLootTablesMixin_RemoveExisted",
     "stoneage.ExampleModMixin",
     "supplementaries.LiquidBlockInteractionMixin_HotSpring",
+    "supplementaries.StructureLocatorMixin_AsyncChunks",
     "tetra.MixinToolbeltInventory",
     "tetra.ConfigSchematicMixin_StrataDrill"
   ],
