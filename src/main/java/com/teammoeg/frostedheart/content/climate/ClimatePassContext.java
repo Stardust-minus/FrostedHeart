@@ -22,10 +22,17 @@ package com.teammoeg.frostedheart.content.climate;
 import com.teammoeg.frostedheart.content.climate.gamedata.climate.WorldClimate;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.RandomSource;
 
 /** Weather and configuration shared by all chunks of one level tick. Each level owns its own instance. */
 public final class ClimatePassContext {
+    /** At this rate, indexing the sections around a newly joined player takes about ten seconds. */
+    private static final int SECTIONS_INDEXED_PER_TICK = 8;
+
+    /** Chooses the blocks of the random picks. Independent of the position generator of the level. */
+    final RandomSource random = RandomSource.createNewThreadLocalInstance();
     private long refreshedAt = Long.MIN_VALUE;
+    int sectionIndexesLeft;
     WorldClimate climate;
     int surfaceIntervalTicks;
     boolean accumulatesWeatherSnow;
@@ -40,6 +47,7 @@ public final class ClimatePassContext {
 
     void refresh(ServerLevel level) {
         refreshedAt = level.getGameTime();
+        sectionIndexesLeft = SECTIONS_INDEXED_PER_TICK;
         climate = WorldClimate.get(level);
         surfaceIntervalTicks = FHConfig.SERVER.CLIMATE.tempBlockstateUpdateIntervalTicks.get();
         accumulatesWeatherSnow = FHConfig.SERVER.WORLDGEN.enableSnowAccumulationDuringWeather.get() && level.isRaining();

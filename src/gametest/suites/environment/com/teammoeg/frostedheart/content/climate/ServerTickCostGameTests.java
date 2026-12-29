@@ -36,24 +36,35 @@ import com.teammoeg.frostedheart.util.mixin.PendingBroadcastHolder;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import java.lang.management.ManagementFactory;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.IntStream;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.core.Registry;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ChunkHolder;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.RandomSource;
 import net.minecraft.util.profiling.InactiveProfiler;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.biome.Biomes;
+import net.minecraft.world.level.biome.Climate;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.chunk.PalettedContainerRO;
 import net.minecraft.world.ticks.LevelChunkTicks;
 import net.minecraft.world.ticks.LevelTicks;
 import net.minecraft.world.ticks.ScheduledTick;
@@ -116,6 +127,124 @@ public final class ServerTickCostGameTests {
         helper.assertTrue(isEligible(section), "Dirt placed into a section with many states must be seen");
         section.recalcBlockCounts();
         helper.assertTrue(isEligible(section), "A section whose palette lists no states must stay eligible");
+        helper.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", batch = "tick_section_index", timeoutTicks = 40)
+    public static void blockIndexFollowsEveryBlockChange(GameTestHelper helper) {
+        BlockState[] states = {
+                Blocks.AIR.defaultBlockState(), Blocks.STONE.defaultBlockState(), Blocks.DIRT.defaultBlockState(),
+                Blocks.WHEAT.defaultBlockState(), Blocks.LAVA.defaultBlockState(), Blocks.SNOW.defaultBlockState()
+        };
+        Random random = new Random(20261229L);
+        for (int round = 0; round < 20; round++) {
+            LevelChunkSection section = emptySection(helper.getLevel());
+            section.setBlockState(0, 0, 0, Blocks.DIRT.defaultBlockState());
+            ClimateTickFlags.of(section);
+            helper.assertTrue(!ClimateTickFlags.isIndexed(section), "A new section must start without an index");
+            ClimateTickFlags.index(section);
+            for (int change = 0; change < 200; change++) {
+                // A small area makes most changes replace an earlier block.
+                section.setBlockState(random.nextInt(3), random.nextInt(3), random.nextInt(3),
+                        states[random.nextInt(states.length)]);
+                List<Integer> expected = cellsWithRules(section);
+                ClimateTickBlocks blocks = ((ClimateTickSection) section).frostedheart$getClimateTickBlocks();
+                List<Integer> indexed = IntStream.range(0, blocks.count()).map(blocks::cellAt).boxed().toList();
+                helper.assertTrue(indexed.equals(expected),
+                        "The index must follow the placed blocks: indexed=" + indexed + ", expected=" + expected);
+            }
+            ClimateTickFlags.invalidate();
+            ClimateTickFlags.of(section);
+            helper.assertTrue(!ClimateTickFlags.isIndexed(section), "A reload must drop the index");
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", batch = "tick_section_pick", timeoutTicks = 200)
+    public static void indexedPicksKeepTheChanceOfEveryBlock(GameTestHelper helper) {
+        for (int placed : new int[]{1, 5, 60, 1500, LevelChunkSection.SECTION_SIZE}) {
+            LevelChunkSection section = emptySection(helper.getLevel());
+            for (int index = 0; index < placed; index++) {
+                // An odd factor visits every cell once.
+                int cell = index * 1365 & 4095;
+                section.setBlockState(cell & 15, cell >> 8, cell >> 4 & 15, Blocks.DIRT.defaultBlockState());
+            }
+            ClimateTickFlags.of(section);
+            ClimateTickFlags.index(section);
+            RandomSource random = RandomSource.create(20261229L + placed);
+            int rounds = 300;
+            int[] hits = new int[LevelChunkSection.SECTION_SIZE];
+            int total = 0;
+            for (int pick = 0; pick < rounds * LevelChunkSection.SECTION_SIZE; pick++) {
+                int cell = ClimateTickFlags.pick(section, random);
+                if (cell >= 0) {
+                    hits[cell]++;
+                    total++;
+                }
+            }
+            double deviation = Math.sqrt(rounds);
+            for (int cell = 0; cell < hits.length; cell++) {
+                boolean dirt = section.getBlockState(cell & 15, cell >> 8, cell >> 4 & 15).is(Blocks.DIRT);
+                helper.assertTrue(dirt ? Math.abs(hits[cell] - rounds) < 6.0D * deviation : hits[cell] == 0,
+                        "With " + placed + " blocks, cell " + cell + " was picked " + hits[cell] + " times, expected "
+                                + (dirt ? rounds : 0));
+            }
+            helper.assertTrue(Math.abs(total - (double) rounds * placed) < 6.0D * deviation * Math.sqrt(placed),
+                    "With " + placed + " blocks, the number of hits must stay the same: " + total);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", batch = "tick_brick_biomes", timeoutTicks = 100)
+    public static void brickBiomesMatchTheVanillaLookup(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        Registry<Biome> biomes = level.registryAccess().registryOrThrow(Registries.BIOME);
+        List<Holder<Biome>> choices = List.of(biomes.getHolderOrThrow(Biomes.PLAINS),
+                biomes.getHolderOrThrow(Biomes.DESERT), biomes.getHolderOrThrow(Biomes.SNOWY_PLAINS));
+        ChunkPos center = new ChunkPos(helper.absolutePos(new BlockPos(2, 2, 2)));
+        List<LevelChunk> chunks = new ArrayList<>();
+        List<List<PalettedContainerRO<Holder<Biome>>>> originals = new ArrayList<>();
+        for (int x = -1; x <= 1; x++) {
+            for (int z = -1; z <= 1; z++) {
+                LevelChunk chunk = level.getChunk(center.x + x, center.z + z);
+                chunks.add(chunk);
+                originals.add(Arrays.stream(chunk.getSections()).map(LevelChunkSection::getBiomes).toList());
+            }
+        }
+        Climate.Sampler sampler = level.getChunkSource().randomState().sampler();
+        LevelChunk chunk = level.getChunk(center.x, center.z);
+        try {
+            // The second round changes the biomes under cells that are already stored.
+            for (int round = 0; round < 2; round++) {
+                int shift = round;
+                for (LevelChunk filled : chunks) {
+                    filled.fillBiomesFromNoise((x, y, z, ignored) ->
+                            choices.get(Math.floorMod(x * 7 + y * 3 + z * 5 + shift, choices.size())), sampler);
+                }
+                BlockPos.MutableBlockPos position = new BlockPos.MutableBlockPos();
+                for (int y = level.getMinBuildHeight() - 4; y < level.getMaxBuildHeight() + 4; y += 4) {
+                    for (int x = center.getMinBlockX(); x <= center.getMaxBlockX(); x += 4) {
+                        for (int z = center.getMinBlockZ(); z <= center.getMaxBlockZ(); z += 4) {
+                            Holder<Biome> expected = level.getBiome(position.set(x + 2, y + 2, z + 2));
+                            Holder<Biome> actual = ((ClimateCoverChunk) chunk).frostedheart$getBrickBiomes()
+                                    .at(level, chunk, x >> 2, y >> 2, z >> 2);
+                            helper.assertTrue(actual.equals(expected),
+                                    "The biome at " + position + " must be " + expected + ", got " + actual);
+                            helper.assertTrue(WorldTemperature.naturalBiome(level, position.set(x + 1, y + 3, z))
+                                            == WorldTemperature.biome(level, position.set(x + 2, y + 2, z + 2)),
+                                    "The natural biome temperature must match the brick center at " + position);
+                        }
+                    }
+                }
+            }
+        } finally {
+            for (int index = 0; index < chunks.size(); index++) {
+                LevelChunk filled = chunks.get(index);
+                List<PalettedContainerRO<Holder<Biome>>> sections = originals.get(index);
+                filled.fillBiomesFromNoise((x, y, z, ignored) ->
+                        sections.get((y >> 2) - filled.getMinSection()).get(x & 3, y & 3, z & 3), sampler);
+            }
+        }
         helper.succeed();
     }
 
@@ -348,6 +477,12 @@ public final class ServerTickCostGameTests {
         return transition != null && transition.hasRandomTransitions()
                 || IcicleBlock.canGrowRootFrom(state)
                 || SnowyLeaves.isSnowableLeaf(state);
+    }
+
+    private static List<Integer> cellsWithRules(LevelChunkSection section) {
+        return IntStream.range(0, LevelChunkSection.SECTION_SIZE)
+                .filter(cell -> ClimateTickFlags.of(section.getBlockState(cell & 15, cell >> 8, cell >> 4 & 15)) != 0)
+                .boxed().toList();
     }
 
     private static boolean isEligible(LevelChunkSection section) {

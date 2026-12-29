@@ -24,6 +24,7 @@ import com.teammoeg.frostedheart.content.climate.data.PlantTempData;
 import com.teammoeg.frostedheart.content.climate.data.StateTransitionData;
 import com.teammoeg.frostedheart.content.climate.snowyleaves.SnowyLeaves;
 import java.util.concurrent.atomic.AtomicInteger;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 
@@ -66,22 +67,55 @@ public final class ClimateTickFlags {
 
     /** Union over the palette, which keeps a state after its last block is gone. */
     public static int of(LevelChunkSection section) {
-        ClimateTickCache cache = (ClimateTickCache) section;
+        ClimateTickSection cache = (ClimateTickSection) section;
         int epoch = EPOCH.get();
         int packedFlags = cache.frostedheart$getClimateTickFlags();
         if ((packedFlags & ~FLAG_MASK) != epoch) {
             packedFlags = epoch | compute(section);
             cache.frostedheart$setClimateTickFlags(packedFlags);
+            cache.frostedheart$setClimateTickBlocks(null);
         }
         return packedFlags & FLAG_MASK;
     }
 
-    /** Adds a newly placed state to the cached value of its section. Zero means that nothing is cached. */
-    public static int include(int packedSectionFlags, BlockState state) {
-        if (packedSectionFlags == 0 || (packedSectionFlags & ~FLAG_MASK) != EPOCH.get()) {
-            return 0;
+    /** Applies one placed block to the cached values of its section. The flags of a removed state stay. */
+    public static void blockChanged(ClimateTickSection section, int cell, BlockState placed) {
+        int packedFlags = section.frostedheart$getClimateTickFlags();
+        if ((packedFlags & ~FLAG_MASK) != EPOCH.get()) {
+            section.frostedheart$setClimateTickFlags(0);
+            return;
         }
-        return packedSectionFlags | of(state);
+        int placedFlags = of(placed);
+        section.frostedheart$setClimateTickFlags(packedFlags | placedFlags);
+        ClimateTickBlocks blocks = section.frostedheart$getClimateTickBlocks();
+        if (blocks != null) {
+            blocks.set(cell, placedFlags != 0);
+        }
+    }
+
+    /** Indexes the blocks with a rule, which costs about as much as a hundred picks without the index. */
+    static void index(LevelChunkSection section) {
+        ((ClimateTickSection) section).frostedheart$setClimateTickBlocks(new ClimateTickBlocks(section));
+    }
+
+    static boolean isIndexed(LevelChunkSection section) {
+        return ((ClimateTickSection) section).frostedheart$getClimateTickBlocks() != null;
+    }
+
+    /**
+     * Makes one random pick among the {@code 4096} blocks of a section and returns its cell {@code x | z << 4 | y << 8},
+     * or {@code -1} when the picked block has no rule.
+     * <p>
+     * In an indexed section, numbers below the count of blocks with a rule stand for these blocks, and all other numbers
+     * for the rest. Every block keeps the same chance, and the many picks without a rule read no block at all.
+     */
+    static int pick(LevelChunkSection section, RandomSource random) {
+        int number = random.nextInt(LevelChunkSection.SECTION_SIZE);
+        ClimateTickBlocks blocks = ((ClimateTickSection) section).frostedheart$getClimateTickBlocks();
+        if (blocks != null) {
+            return number < blocks.count() ? blocks.cellAt(number) : -1;
+        }
+        return of(section.getBlockState(number & 15, number >>> 8, number >>> 4 & 15)) != 0 ? number : -1;
     }
 
     private static int compute(LevelChunkSection section) {

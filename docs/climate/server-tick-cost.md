@@ -2,7 +2,7 @@
 
 - Scope: the per-tick work of the climate pass on chunks near players, and the vanilla loops over all loaded chunks.
 - Code:
-  - Climate pass (`com.teammoeg.frostedheart.content.climate`): `ClimateBlockUpdates`, `ClimatePassContext`, `ClimateTickFlags`, `ClimateTickCache`
+  - Climate pass (`com.teammoeg.frostedheart.content.climate`): `ClimateBlockUpdates`, `ClimatePassContext`, `ClimateTickFlags`, `ClimateTickBlocks`, `ClimateTickCache`, `ClimateTickSection`, `BrickBiomeCells`
   - Mixins for the pass (`mixin.minecraft.climate`): `BlockStateBaseMixin_ClimateTick`, `LevelChunkSectionMixin_ClimateTick`; entry point `mixin.minecraft.thermal.ServerLevelMixin_TemperatureUpdate`
   - Mixins for far chunks (`mixin.minecraft.misc`): `ServerChunkCacheMixin_IdleChunks`, `ChunkHolderMixin_PendingBroadcast`, `LevelTicksMixin_DistantChunks`, `ChunkMapMixin_SaveSweep` with `util.mixin.ChunkSaveSweep`
 - Tests: `ServerTickCostGameTests` (namespace `frostedheart_server_tick`)
@@ -17,10 +17,15 @@
   - `recalcBlockCounts` clears the cached value.
   - A section with the global palette (more than `256` states) always counts as eligible.
 - **Invalidation:** every cached value carries an epoch. `ClimateTickFlags.invalidate()` starts a new epoch, and each value is computed again on its next use. It runs after the recipe caches are rebuilt (`FHRecipeCachingReloadListener.buildRecipeLists`) and after tags are bound (`MinecraftThermalEvents.onTagsUpdated`). New code that changes what a rule reads must call it as well.
+- **Block index per section:** `ClimateTickBlocks` stores one bit for every block with flags, and their count. A pick draws one number below `4096`. Numbers below the count stand for the blocks with flags, and all other numbers end the pick without reading a block. Every block keeps the chance of one in `4096` per pick.
+  - `ClimatePassContext.SECTIONS_INDEXED_PER_TICK` limits the indexing to `8` sections per level tick. A section without an index reads one block per pick.
+  - `setBlockState` updates the bit of the changed block. `recalcBlockCounts` and an invalidation drop the index.
+  - An index takes about `560` bytes and exists only for sections that were ticked.
+- **Biome of a brick center:** `WorldTemperature.naturalBiome` reads the biome at the center of a 4-block brick. `BrickBiomeCells` stores for each brick of a chunk which biome cell the blending of vanilla picks there. The pick depends only on the seed and the position, so it is never invalidated. The biome itself is read from the chunk on every call.
 - **Weather and configuration:** `ClimatePassContext` holds them for one level tick. Each `ServerLevel` owns one. The overload without a context reads them on every call.
 - **Order of rules for one pick:** transition or managed snow, snowable leaf, plant temperature, icicle root, vanilla block tick, fluid tick. The first three end the pick when they handle the block.
 
-A mod that writes to a section's palette without `setBlockState` or `recalcBlockCounts` leaves the cached flags stale. Vanilla's own counters of ticking blocks have the same limit.
+A mod that writes to a section's palette without `setBlockState` or `recalcBlockCounts` leaves the cached flags and the block index stale. Vanilla's own counters of ticking blocks have the same limit.
 
 ## 2. Far Chunks
 
