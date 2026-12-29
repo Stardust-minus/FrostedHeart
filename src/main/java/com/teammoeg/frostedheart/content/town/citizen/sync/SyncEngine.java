@@ -494,6 +494,8 @@ public final class SyncEngine {
 	}
 
 	private void drainHidden(List<ServerPlayer> players) {
+		// Rebinding a town releases its residents and registers them again within the tick: those never left.
+		pendingHidden.removeIf(this::isPresentable);
 		if (pendingHidden.isEmpty())
 			return;
 		for (ServerPlayer player : players) {
@@ -529,6 +531,12 @@ public final class SyncEngine {
 				FHNetwork.INSTANCE.sendPlayer(player, new S2CCitizenSpawnPacket(updates));
 		}
 		pendingAppearance.clear();
+	}
+
+	private boolean isPresentable(int id) {
+		CitizenContainer container = activeScheduler.findById(id);
+		int index = container == null ? -1 : container.sim().indexOf(id);
+		return index >= 0 && CitizenPresence.presentationEligible(container.sim(), index);
 	}
 
 	private S2CCitizenSpawnPacket.Entry createSpawnEntry(int id) {
