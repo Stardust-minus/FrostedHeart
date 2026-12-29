@@ -1,7 +1,7 @@
 # Heat Production And Network
 
 - Status: `Current for the consolidated TiledThermalField runtime; earlier dated measurements retain their build scope`
-- Last verified: `2026-12-23` (material registration, ambient lava cooling, and stove output acceptance, source inspection); `2026-12-21` (source integration, pending heat, discovery, and residency admission sections rewritten for `ThermalSourceRegistry`); `2026-12-20` (4-tier blocked-outlet spill, radiator `y+3` anchor, `RadiantSurfaceCache` hemisphere surface radiation, `nearFieldHemisphereFlux`, programmatic `snow_layer_1..8` recipes, and consolidated `ThermalSourceRegistry`)
+- Last verified: `2026-12-29` (heat-network serving order and owner lifecycle); `2026-12-23` (material registration, ambient lava cooling, and stove output acceptance, source inspection); `2026-12-21` (source integration, pending heat, discovery, and residency admission sections rewritten for `ThermalSourceRegistry`); `2026-12-20` (4-tier blocked-outlet spill, radiator `y+3` anchor, `RadiantSurfaceCache` hemisphere surface radiation, `nearFieldHemisphereFlux`, programmatic `snow_layer_1..8` recipes, and consolidated `ThermalSourceRegistry`)
 - Scope: physical Minecraft sources, 4-tier spill routing, hemisphere surface radiation, material/phase sinks, and the separate heat-network model
 - Primary code anchors: `ThermalSourceRegistry`, `ThermalHeatStep`, `MinecraftPhysicalSourceProfile`, `BlockStatePhysicalSource`, `AirMixingRegion`, `RadiantSurfaceCache`, `RadiationService`, `BlockRadiationIndex`, `MinecraftRadiationOcclusion`, `TiledThermalField`, `MaterialBoundaryRegistry`, `MaterialThermalLaw`, `HeatEndpoint`, `HeatNetwork`
 
@@ -625,6 +625,19 @@ The focused Forge fixture `HeatPipeRevalidationGameTests` measured
 10 fallback visits in each of two consecutive 100-tick windows and verified
 reconnect/removal/merge plus an unloaded neighbor that reconnects after reload.
 This is a call count for stable pipes, not a server-tick speedup measurement.
+
+**Serving order.** `HeatNetwork.endpoints` is kept sorted by `HeatEndpoint` priority, highest first,
+then by pipe distance. In a shortage the least important consumers therefore go cold first, in every
+tick and whatever order they joined in. A consumer still takes at most twice its intake per tick.
+
+**Owner lifecycle.** A T2 tower owns one `HeatNetwork`. When its master block entity goes away, by
+disassembly through any of its blocks or by chunk unload, the outlet capability is invalidated and
+`T2GeneratorLogic` calls `HeatNetwork.invalidate`. Pipes and consumers that are still loaded are
+released, so they join the network of the reloaded, rebuilt or neighboring tower instead of holding
+on to the retired one. Only pipes owned by the retired network are released, and no chunk is loaded
+for it. A tower whose outlet was served by another tower's network takes the pipeline over within
+10 ticks after that network is retired. `HeatNetworkLifecycleGameTests` covers these cases with
+`-PgameTestNamespaces=frostedheart_heat_network`.
 
 **T2 outlet inventory.** `HeatNetwork.tick` transfers from the provider and returns
 unused heat before the generator refills. `T2GeneratorState.updateOutlet` buys

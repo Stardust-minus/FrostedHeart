@@ -173,15 +173,8 @@ public class IncubatorTileEntity extends CBlockEntity implements CTickableBlockE
     @Nonnull
     @Override
     public <C> LazyOptional<C> getCapability(@Nonnull Capability<C> capability, Direction facing) {
-        if (capability == ForgeCapabilities.FLUID_HANDLER) {
-
-            if (!fluidHandler.isPresent()) {
-                LazyOptional<IFluidHandler> old = fluidHandler;
-                fluidHandler = LazyOptional.of(() -> handler);
-                old.invalidate();
-            }
-            return ForgeCapabilities.FLUID_HANDLER.orEmpty(capability, fluidHandler);
-        }
+        if (capability == ForgeCapabilities.FLUID_HANDLER)
+            return fluidHandler.cast();
         if (facing != null) {
             if (capability == ForgeCapabilities.ITEM_HANDLER) {
                 if (facing == Direction.UP)
@@ -193,6 +186,15 @@ public class IncubatorTileEntity extends CBlockEntity implements CTickableBlockE
             }
         }
         return super.getCapability(capability, facing);
+    }
+
+    @Override
+    public void invalidateCaps() {
+        super.invalidateCaps();
+        fluidHandler.invalidate();
+        invHandlerUp.invalidate();
+        invHandlerSide.invalidate();
+        invHandlerDown.invalidate();
     }
 
     @Override
@@ -257,6 +259,7 @@ public class IncubatorTileEntity extends CBlockEntity implements CTickableBlockE
         if (!client) {
             if (compound.contains("last"))
                 last = new ResourceLocation(compound.getString("last"));
+            isFoodRecipe = food.equals(last);
             water = compound.getInt("water");
             ContainerHelper.loadAllItems(compound, this.inventory);
             out = ItemStack.of(compound.getCompound("out"));

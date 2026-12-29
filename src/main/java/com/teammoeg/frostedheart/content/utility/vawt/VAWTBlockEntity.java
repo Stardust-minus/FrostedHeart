@@ -197,13 +197,13 @@ public class VAWTBlockEntity extends GeneratingKineticBlockEntity implements IHa
         return lastEnvResult = true;
     }
 
-    public static int emptyAreaRange = -1;
+    /** The range that {@link #collectedPos} was built for. */
+    private int emptyAreaRange = -1;
     private List<BlockPos> collectedPos;
     private void collectPos() {
-        if (collectedPos != null && emptyAreaRange == FHConfig.SERVER.VAWT.vawtEmptyAreaRange.get()) {
-            return;
-        }
-        emptyAreaRange = FHConfig.SERVER.VAWT.vawtEmptyAreaRange.get();
+        int range = FHConfig.SERVER.VAWT.vawtEmptyAreaRange.get();
+        if (emptyAreaRange == range) return;
+        emptyAreaRange = range;
         var pos = getBlockPos();
         collectedPos = BlockPos.betweenClosedStream(
                     getBlockPos().offset(-emptyAreaRange, 0, -emptyAreaRange),

@@ -41,6 +41,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraftforge.common.util.LazyOptional;
 
 import java.util.*;
@@ -55,12 +56,15 @@ import javax.annotation.Nullable;
  */
 public class HeatNetwork implements MenuProvider, NBTSerializable {
     private transient boolean isBound;
+    /** Highest priority first, then nearest. */
+    private static final Comparator<LazyOptional<HeatEndpoint>> SERVING_ORDER =
+    	Comparator.<LazyOptional<HeatEndpoint>>comparingInt(t->t.map(HeatEndpoint::getPriority).orElse(-100))
+    		.reversed().thenComparing(t->t.map(HeatEndpoint::getDistance).orElse(-100));
     /**
-     * All connected endpoints of the network.
+     * All connected endpoints of the network, kept in {@link #SERVING_ORDER} so that a shortage
+     * always reaches the least important consumers first.
      */
-    transient PriorityQueue<LazyOptional<HeatEndpoint>> endpoints =
-    	new PriorityQueue<>(Comparator.<LazyOptional<HeatEndpoint>>comparingInt(t->t.map(HeatEndpoint::getPriority).orElse(-100))
-    		.reversed().thenComparing(t->t.map(HeatEndpoint::getDistance).orElse(-100)));
+    transient List<LazyOptional<HeatEndpoint>> endpoints = new ArrayList<>();
     /** 每 tick 供热分配暂存（仅 tick 内使用，clear 复用避免每 tick 分配 Map；迭代序=插入序与新建一致）。 */
     private transient LinkedHashMap<HeatEndpoint, Float> intook = new LinkedHashMap<>();
     /** A blockpos-distance map for existing pipelines. */
@@ -311,11 +315,13 @@ public class HeatNetwork implements MenuProvider, NBTSerializable {
 	        if (endpoints.contains(capEndpoint)) {
 	            if (dist < heatEndpoint.getDistance()||heatEndpoint.getDistance()==-1) {
 	                heatEndpoint.setConnectionInfo( dist, pos, level);
+	                endpoints.sort(SERVING_ORDER);
 	                return true;
 	            }
 	        } else {
 	            heatEndpoint.setConnectionInfo( dist, pos, level);
 	            endpoints.add(capEndpoint);
+	            endpoints.sort(SERVING_ORDER);
 	            return true;
 	        }
     	}
@@ -390,16 +396,24 @@ public class HeatNetwork implements MenuProvider, NBTSerializable {
         return interval >= 0;
     }
     
+    /** Finds a pipe without waiting for its chunk, which may be on its way in or out. */
+    @Nullable
+    private static NetworkConnector loadedConnector(Level level, BlockPos pos) {
+    	if (!level.hasChunkAt(pos)) return null;
+    	LevelChunk chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+    	return chunk != null && chunk.getBlockEntity(pos) instanceof NetworkConnector connector ? connector : null;
+    }
+
     /**
-     * Clear all connection in network.
+     * Clear all connection in network. Pipes that already belong to another network keep it.
      *
      * @param level the level
      */
     public void clearConnection(Level level) {
         // Reset pipes Connection
         for (BlockPos bp : propagated.keySet()) {
-        	NetworkConnector hpte = CUtils.getExistingTileEntity(level, bp, NetworkConnector.class);
-            if (hpte != null) {
+        	NetworkConnector hpte = loadedConnector(level, bp);
+            if (hpte != null && hpte.getNetwork() == this) {
                 hpte.setNetwork(null);
             }
         }
@@ -516,9 +530,10 @@ public class HeatNetwork implements MenuProvider, NBTSerializable {
     }
 
     /**
-     * Invalidate.
+     * Retire this network when its owner is disassembled or unloaded. Pipes and consumers that stay
+     * loaded are released, otherwise they would refuse to join the network of the next owner.
      *
-     * @param l the l
+     * @param l the level
      */
     public void invalidate(Level l) {
     	clearConnection(l);
@@ -549,5 +564,6 @@ public class HeatNetwork implements MenuProvider, NBTSerializable {
         this.endpoints.clear();
         for(HeatEndpoint i : endpoints)
             this.endpoints.add(LazyOptional.of(()->i));
+        this.endpoints.sort(SERVING_ORDER);
     }
 }
