@@ -67,4 +67,37 @@ public final class AirdropGameTests {
             h.succeed();
         });
     }
+    /** Under a ceiling the crate would settle on the bedrock roof: the paid order has to wait for open sky instead. */
+    @GameTest(template="empty",timeoutTicks=200)
+    public static void dimensionsWithACeilingKeepTheOrderQueued(GameTestHelper h) {
+        var server=h.getLevel().getServer();var nether=server.getLevel(net.minecraft.world.level.Level.NETHER);
+        UUID id=UUID.randomUUID();
+        ServerPlayer buyer=new ServerPlayer(server,nether,new GameProfile(id,"airdrop-nether")) {
+            @Override public void sendSystemMessage(net.minecraft.network.chat.Component text) {}
+        };
+        buyer.setPos(8,64,8);
+        for(ChunkPos chunk:AirdropDispatcher.candidates(new ChunkPos(0,0),RandomSource.create(1),pos->true))
+            for(int x=4;x<12;x++)for(int z=4;z<12;z++)
+                nether.setBlock(new BlockPos(chunk.getMinBlockX()+x,127,chunk.getMinBlockZ()+z),Blocks.BEDROCK.defaultBlockState(),2);
+        ServerPlayer friend=new ServerPlayer(server,h.getLevel(),new GameProfile(UUID.randomUUID(),"airdrop-friend")) {
+            @Override public void sendSystemMessage(net.minecraft.network.chat.Component text) {}
+        };
+        friend.setPos(net.minecraft.world.phys.Vec3.atCenterOf(h.absolutePos(new BlockPos(1,2,1))));
+        h.getLevel().setBlockAndUpdate(h.absolutePos(new BlockPos(1,1,1)),Blocks.STONE.defaultBlockState());
+        List<ServerPlayer> online=new java.util.ArrayList<>(List.of(buyer));
+        var team=new TeamDataHolder(UUID.randomUUID(),new com.teammoeg.chorda.dataholders.team.AbstractTeam() {
+            public UUID getId() { return id; }
+            public UUID getOwner() { return id; }
+            public String getName() { return "airdrop-ceiling"; }
+            public java.util.Collection<ServerPlayer> getOnlineMembers() { return online; }
+        });
+        var queue=team.getData(FHSpecialDataTypes.AIRDROP_QUEUE);
+        queue.enqueue(id,"columbiat",List.of(new ItemStack(Items.BREAD,8)));
+        AirdropDispatcher.dispatch(server,team,queue);
+        h.assertTrue(queue.size()==1,"A crate was sent onto the nether roof");
+        online.add(friend);
+        AirdropDispatcher.dispatch(server,team,queue);
+        h.assertTrue(queue.size()==0,"A teammate under open sky did not receive the crate");
+        h.succeed();
+    }
 }

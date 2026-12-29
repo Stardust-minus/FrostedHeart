@@ -322,7 +322,7 @@ void tickAll() {
 - **规范状态提交**：共享 Dead Reckoning canonical 只在包含该 ID 的 packet 调用 `FHNetwork.INSTANCE.sendPlayer` 并正常返回后推进；这表示本地网络 API 交付，不是客户端 ACK。`due` 中没有交给任何玩家的 ID 不会被伪记为已发送。
 - **增量候选**：`flushDeltas` 先合并所有玩家的 `tracked` 集合，再仅检查唯一 tracked ID；距离档位仍对本维度全部在线玩家求最近距离。到期 ID 在该次扫描中解析为复用的 `ResolvedDelta`（持有 `CitizenSim`、index、chunk key 和一份不可变 `S2CCitizenBatchPacket.Entry`），各玩家只按自身 tracked set 过滤并共享该 Entry，组包和 canonical 回写不再重复 `findById`/`indexOf`。
 - **组包 scratch 生命周期**：per-player chunk map、chunk entry lists、group list 与已选 resolved list 按高水位复用。Forge 47.3.0 `SimpleChannel.send` 在 `FHNetwork.INSTANCE.sendPlayer` 返回前完成编码，因此只在 `CitizenDeltaPacketBatcher.forEachPacket` 返回后清空这些列表；packet 外层 list 和 `FriendlyByteBuf` 仍不池化。
-- **离散切换**：入睡、醒来和有效床位置刷新进入 `pendingImmediate`，在下一次 4 tick flush 绕过距离限频；无效床直接进入 `pendingHidden`。
+- **离散切换**：入睡、醒来和有效床位置刷新进入 `pendingImmediate`，在下一次 4 tick flush 绕过距离限频；无效床直接进入 `pendingHidden`。`drainHidden` 会跳过仍可显示的居民：城镇重新绑定（房间变化等）在同一 tick 内先释放再登记全部居民，不应让客户端看到他们消失。
 - **年龄外观**：`TownSimData` 把权威 `Resident.age` 镜像到 `CitizenSim.presentationFlags` 的 2 个瞬态位；初次进入 AOI 时随 `S2CCitizenSpawnPacket` 下发。幼儿成长为儿童、儿童成长为成人时，`SyncEngine.pendingAppearance` 对已追踪 id 重发同一种 spawn 条目；`ClientCitizenCache.applySpawn` 只原位更新年龄，不替换双快照、位置、朝向或行为状态。移动批包不增加年龄字段。
 - **静止零带宽**：睡眠与到岗停止居民完成状态切换后不再发送移动心跳。
 - 走现有 `chorda` 的 `CBaseNetwork`/SimpleChannel 封装，包体手写 `FriendlyByteBuf` 序列化，不走 NBT。
