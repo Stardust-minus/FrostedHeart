@@ -27,11 +27,17 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.Connection;
 import net.minecraft.network.ConnectionProtocol;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket.Action;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -46,11 +52,13 @@ import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.level.BlockEvent;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
+import net.minecraftforge.registries.ForgeRegistries;
 import se.mickelus.tetra.effect.CritEffect;
 
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 
 /** Reproduces bugs reported by players in the TheWinterRescue issue tracker. The issue number is in each comment. */
 @GameTestHolder("frostedheart_reported_issues")
@@ -139,6 +147,110 @@ public final class ReportedIssueGameTests {
             MinecraftForge.EVENT_BUS.unregister(chopper);
         }
         helper.succeed();
+    }
+
+    /** Issue 155: a strike when the swing starts adds one chop, and the rest of the swing still counts. */
+    @GameTest(template = "phase0a_empty", batch = "reported_issues", timeoutTicks = 200)
+    public static void criticalStrikeStartingASwingAddsOneChop(GameTestHelper helper) {
+        swingAtLog(helper, "crit-start", false, 0, 1, 2, 2, 3);
+    }
+
+    /** Issue 155: a strike when the swing ends is that swing's chop. The same click must not break the log too. */
+    @GameTest(template = "phase0a_empty", batch = "reported_issues", timeoutTicks = 200)
+    public static void criticalStrikeEndingASwingKeepsTheLog(GameTestHelper helper) {
+        swingAtLog(helper, "crit-stop", false, 1, 0, 1, 1, 2);
+    }
+
+    /** Issue 155: the same holds when the player is fast enough to break the log with a single click. */
+    @GameTest(template = "phase0a_empty", batch = "reported_issues", timeoutTicks = 200)
+    public static void criticalStrikeOfAnInstantSwingKeepsTheLog(GameTestHelper helper) {
+        swingAtLog(helper, "crit-instant", true, 0, 1, 2, 3, 4);
+    }
+
+    /**
+     * Sends real mining actions with a real Tetra axe whose emerald gives critical strikes. The listener stands in
+     * for TreeChop with {@code preventChopRecursion}: it keeps the log, except when asked twice in one tick.
+     *
+     * @param instant       whether every action is a start that breaks the log at once, or starts and stops alternate
+     * @param strikeAt      index of the only action that rolls a critical strike
+     * @param expectedChops chops on the standing log after each action
+     */
+    private static void swingAtLog(GameTestHelper helper, String name, boolean instant, int strikeAt,
+                                   int... expectedChops) {
+        var level = helper.getLevel();
+        BlockPos log = helper.absolutePos(new BlockPos(2, 3, 2));
+        level.setBlockAndUpdate(log, Blocks.SPRUCE_LOG.defaultBlockState());
+        Fixture fixture = player(helper, name);
+        ServerPlayer player = fixture.player();
+        ItemStack axe = emeraldAxe();
+        player.setItemInHand(InteractionHand.MAIN_HAND, axe);
+        if (instant) player.addEffect(new MobEffectInstance(MobEffects.DIG_SPEED, 1000, 100));
+        int[] chops = {0};
+        long[] lastChop = {-1};
+        Consumer<BlockEvent.BreakEvent> chopper = event -> {
+            if (event.getPlayer() != player || !event.getPos().equals(log)) return;
+            if (lastChop[0] == level.getGameTime()) return;
+            lastChop[0] = level.getGameTime();
+            chops[0]++;
+            level.setBlockAndUpdate(log, Blocks.STRIPPED_SPRUCE_LOG.defaultBlockState());
+            event.setCanceled(true);
+        };
+        MinecraftForge.EVENT_BUS.addListener(chopper);
+        Runnable cleanup = () -> {
+            MinecraftForge.EVENT_BUS.unregister(chopper);
+            fixture.close();
+        };
+        IntConsumer act = index -> {
+            player.setPos(log.getX() + 1.5D, log.getY(), log.getZ() + 1.5D);
+            player.setOnGround(true);
+            player.getRandom().setSeed(seed(index == strikeAt));
+            int wear = axe.getDamageValue();
+            player.gameMode.handleBlockBreakAction(log,
+                    instant || index % 2 == 0 ? Action.START_DESTROY_BLOCK : Action.STOP_DESTROY_BLOCK,
+                    Direction.EAST, level.getMaxBuildHeight(), index);
+            helper.assertTrue(level.getBlockState(log).is(chops[0] > 0 ? Blocks.STRIPPED_SPRUCE_LOG : Blocks.SPRUCE_LOG)
+                            && chops[0] == expectedChops[index],
+                    "action " + index + " must leave the log standing with " + expectedChops[index] + " chops: "
+                            + level.getBlockState(log) + ", " + chops[0]);
+            // The stand-in never wears the axe, so only a critical strike does.
+            helper.assertTrue(axe.getDamageValue() > wear == (index == strikeAt),
+                    "only action " + strikeAt + " may strike critically, action " + index);
+        };
+        var sequence = helper.startSequence();
+        for (int i = 0; i < expectedChops.length; i++) {
+            int index = i;
+            sequence.thenIdle(30).thenExecute(() -> {
+                try {
+                    act.accept(index);
+                } catch (RuntimeException | Error failure) {
+                    cleanup.run();
+                    throw failure;
+                }
+            });
+        }
+        sequence.thenExecute(cleanup).thenSucceed();
+    }
+
+    private static ItemStack emeraldAxe() {
+        ItemStack axe = new ItemStack(ForgeRegistries.ITEMS.getValue(new ResourceLocation("tetra", "modular_double")));
+        CompoundTag tag = axe.getOrCreateTag();
+        tag.putString("double/head_left", "double/basic_axe_left");
+        tag.putString("double/basic_axe_left_material", "basic_axe/iron");
+        tag.putString("double/head_right", "double/butt_right");
+        tag.putString("double/butt_right_material", "butt/iron");
+        tag.putString("double/handle", "double/basic_handle");
+        tag.putString("double/basic_handle_material", "basic_handle/stick");
+        tag.putString("double/binding", "double/socket");
+        tag.putString("double/socket_material", "double_socket/socket_emerald");
+        return axe;
+    }
+
+    /** A seed whose first roll is, or clearly is not, a critical strike. */
+    private static long seed(boolean strike) {
+        long seed = 0;
+        while (strike ? RandomSource.create(seed).nextFloat() > 0.05F : RandomSource.create(seed).nextFloat() < 0.9F)
+            seed++;
+        return seed;
     }
 
     /** Issue 89: right-clicking a villager must open the trade menu on a dedicated server without client classes. */
