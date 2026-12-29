@@ -38,7 +38,6 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.inventory.ContainerData;
-import net.minecraft.world.inventory.DataSlot;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fml.ModLoader;
 /**
@@ -207,7 +206,40 @@ public class CCustomMenuSlot {
 			return ()->mapper.apply(getValue());
 		}
 	}
-	private static class SingleDataSlot<T> extends DataSlot implements CDataSlot<T> {
+	/**
+	 * 原版的菜单数据包里每个值只有 16 位，专用服务器上更大的数会被截断，单机不编码所以看不出来。
+	 * 这里把每个 int 拆成低位和高位两个数据槽。菜单总是按顺序读取，高位沿用读低位时取到的值。
+	 * <p>
+	 * The vanilla menu data packet carries 16 bits per value. A dedicated server therefore truncates larger
+	 * numbers, while singleplayer never encodes them. Each int takes a low and a high data slot here.
+	 * Menus read the slots in order, so the high half reuses the value read for the low half.
+	 */
+	private static class WideContainerData implements ContainerData {
+		private final ContainerData data;
+		private final int[] values;
+		WideContainerData(ContainerData data) {
+			this.data = data;
+			this.values = new int[data.getCount()];
+		}
+		@Override
+		public int get(int pIndex) {
+			int i = pIndex >> 1;
+			if ((pIndex & 1) != 0)
+				return values[i] >> 16;
+			return (short) (values[i] = data.get(i));
+		}
+		@Override
+		public void set(int pIndex, int pValue) {
+			int i = pIndex >> 1;
+			values[i] = (pIndex & 1) != 0 ? pValue << 16 | values[i] & 0xFFFF : values[i] & 0xFFFF0000 | pValue & 0xFFFF;
+			data.set(i, values[i]);
+		}
+		@Override
+		public int getCount() {
+			return values.length * 2;
+		}
+	}
+	private static class SingleDataSlot<T> implements ContainerData, CDataSlot<T> {
 		T value;
 		DataSlotConverter<T> conv;
 		Supplier<T> getter;
@@ -218,15 +250,19 @@ public class CCustomMenuSlot {
 			this.value=conv.getDefault();
 		}
 		@Override
-		public int get() {
+		public int get(int pIndex) {
 			return conv.apply(getter!=null?getter.get():value);
 		}
 		/**
 		 * Should only used by vanilla
 		 * */
 		@Override
-		public void set(int pValue) {
+		public void set(int pIndex, int pValue) {
 			setValue(conv.apply(pValue));
+		}
+		@Override
+		public int getCount() {
+			return 1;
 		}
 		@Override
 		public T getValue() {
@@ -612,13 +648,13 @@ public class CCustomMenuSlot {
 	};
 	public static <T> CDataSlot<T> create(CBaseMenu container, DataSlotConverter<T> type) {
 		SingleDataSlot<T> slot=new SingleDataSlot<>(type);
-		container.addDataSlot(slot);
+		container.addDataSlots(new WideContainerData(slot));
 		return slot;
 		
 	}
 	public static <T> CDataSlot<T> create(CBaseMenu container, MultipleDataSlotConverter<T> type) {
 		MultiDataSlot<T> slot=new MultiDataSlot<>(type);
-		container.addDataSlots(slot);
+		container.addDataSlots(new WideContainerData(slot));
 		return slot;
 	}
 	public static <T> CDataSlot<T> create(CBaseMenu container, OtherDataSlotEncoder<T> type) {

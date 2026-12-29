@@ -397,7 +397,10 @@ public class TradeContainer extends AbstractContainerMenu {
 
     public void setOrder(Map<String, Integer> order) {
         this.order.clear();
-        this.order.putAll(order);
+        // 负数会被当成付款，用来换走其他商品。
+        order.forEach((id, amount) -> {
+            if (amount > 0) this.order.put(id, amount);
+        });
         this.recalc();
     }
 
