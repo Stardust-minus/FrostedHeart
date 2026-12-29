@@ -41,7 +41,10 @@ import net.minecraft.world.item.Item;
 import org.apache.commons.lang3.mutable.MutableBoolean;
 import org.apache.commons.lang3.mutable.MutableDouble;
 
+import com.mojang.datafixers.util.Pair;
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
+import com.mojang.serialization.DynamicOps;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import com.teammoeg.chorda.io.CodecUtil;
 import com.teammoeg.chorda.util.CDistHelper;
@@ -49,6 +52,9 @@ import com.teammoeg.chorda.util.CUtils;
 import com.teammoeg.frostedheart.bootstrap.reference.FHTags;
 
 import lombok.Getter;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
+import net.minecraft.nbt.Tag;
 import net.minecraft.world.item.ItemStack;
 
 /**
@@ -58,6 +64,12 @@ public class TeamTownResourceHolder {
     private transient java.util.function.Consumer<Runnable> notificationDispatcher = Runnable::run;
     public void setNotificationDispatcher(java.util.function.Consumer<Runnable> dispatcher) {
         notificationDispatcher = dispatcher == null ? Runnable::run : dispatcher;
+    }
+    private transient Runnable rulesListener = () -> {};
+    /** Item limits and demand priorities hold no resource key, so their changes are reported on their own. */
+    public void setRulesListener(Runnable listener) {
+        rulesListener = listener == null ? () -> {} : listener;
+        demands.setListener(rulesListener);
     }
     /**
      * The collection that saves all the resources of town.
@@ -122,6 +134,9 @@ public class TeamTownResourceHolder {
         return parent.openChild();
     }
 
+    /** True until the notifications of the root transaction are done; another root cannot start before that. */
+    public boolean isInTransaction() { return activeTransaction != null; }
+
     public record Extraction<K extends ITownResourceKey>(K key, double amount) {}
 
     public interface TransactionListener {
@@ -135,6 +150,7 @@ public class TeamTownResourceHolder {
         private final Transaction parent = activeTransaction;
         private final Thread owner = Thread.currentThread();
         private final List<TransactionListener> listeners = new ArrayList<>();
+        private final Map<ResourceLocation, ItemLimit> limitsBefore = limits;
         private boolean closed;
 
         private Transaction() {}
@@ -223,7 +239,9 @@ public class TeamTownResourceHolder {
             }
             listeners.clear();
             if (failure != null) throw failure;
-            if (commit) changes.forEach((key, change) -> {
+            if (!commit) return;
+            if (!limits.equals(limitsBefore)) rulesListener.run();
+            changes.forEach((key, change) -> {
                 double original = change.previous == null ? 0d : change.previous;
                 if (resources.getDouble(key) != original) publishChange(key);
             });
@@ -512,43 +530,96 @@ public class TeamTownResourceHolder {
             Codec.INT.optionalFieldOf("level", 0).forGetter(VirtualResourceAttribute::getLevel)
     ).apply(t, VirtualResourceAttribute::of));
 
+    /**
+     * 逐条读取的库存。{@code unreadable} 是当前安装读不出的条目，例如已移除模组的物品：不参与经营、不占容量，
+     * 存盘时原样写回，物品恢复注册后自动回到库存。一条读不出不影响其他库存。
+     * <p>
+     * Stock read entry by entry. {@code unreadable} entries, such as items of a removed mod, stay out of play, take no
+     * capacity and are written back unchanged, so they return once the item exists again. One of them never costs the
+     * town the rest of its stock.
+     */
+    private record Balances<K extends ITownResourceKey>(Map<K, Double> readable, List<Tag> unreadable) {
+        static <K extends ITownResourceKey> Balances<K> empty() { return new Balances<>(Map.of(), List.of()); }
+
+        static <K extends ITownResourceKey> Codec<Balances<K>> codec(String keyName, Codec<K> keyCodec) {
+            Codec<Pair<K, Double>> entryCodec = CodecUtil.pairCodec(keyName, keyCodec, "amount", Codec.DOUBLE);
+            return new Codec<>() {
+                @Override public <T> DataResult<T> encode(Balances<K> input, DynamicOps<T> ops, T prefix) {
+                    DataResult<T> list = entryCodec.listOf().encode(input.readable.entrySet().stream()
+                            .map(entry -> Pair.of(entry.getKey(), entry.getValue())).toList(), ops, prefix);
+                    // Clients only receive stock that exists.
+                    if (ops.compressMaps()) return list;
+                    for (Tag raw : input.unreadable)
+                        list = list.flatMap(value -> ops.mergeToList(value, NbtOps.INSTANCE.convertTo(ops, raw)));
+                    return list;
+                }
+
+                @Override public <T> DataResult<Pair<Balances<K>, T>> decode(DynamicOps<T> ops, T input) {
+                    return ops.getStream(input).map(entries -> {
+                        Map<K, Double> readable = new HashMap<>();
+                        List<Tag> unreadable = new ArrayList<>();
+                        entries.forEach(entry -> {
+                            Pair<K, Double> decoded = read(entryCodec, ops, entry);
+                            if (decoded != null) readable.merge(decoded.getFirst(), decoded.getSecond(), Double::sum);
+                            else unreadable.add(ops.convertTo(NbtOps.INSTANCE, entry).copy());
+                        });
+                        // Older versions saved missing items as air, which nothing can restore.
+                        unreadable.removeIf(raw -> raw instanceof CompoundTag tag
+                                && tag.getCompound(keyName).getString("item").equals("minecraft:air"));
+                        if (!unreadable.isEmpty())
+                            FHMain.LOGGER.warn("Town stock: set aside {} unreadable entries, which are kept out of play and saved back unchanged. First: {}",
+                                    unreadable.size(), unreadable.get(0));
+                        return Pair.of(new Balances<>(readable, unreadable), ops.empty());
+                    });
+                }
+            };
+        }
+
+        /** The item registry answers an unknown id with air, which a warehouse never stores. */
+        private static <K extends ITownResourceKey, T> Pair<K, Double> read(Codec<Pair<K, Double>> codec, DynamicOps<T> ops, T entry) {
+            try {
+                return codec.parse(ops, entry).result()
+                        .filter(pair -> !(pair.getFirst() instanceof ItemStackResourceKey item && item.isEmpty())).orElse(null);
+            } catch (RuntimeException failure) {
+                return null;
+            }
+        }
+    }
+
+    /** Saved entries out of play, each kept in the layout it was read from. */
+    private final transient List<Tag> unreadable = new ArrayList<>(), unreadableItemStacks = new ArrayList<>();
+
+    /** {@code occupiedCapacity} is still written for older versions; loading adds up what is actually there. */
     public static final Codec<TeamTownResourceHolder> CODEC = RecordCodecBuilder.create(t -> t.group(
-            CodecUtil.mapCodec("resourceKey", ITownResourceKey.CODEC, "amount", Codec.DOUBLE)
-                    .optionalFieldOf("resources").forGetter(o -> Optional.of(o.resources)),
+            Balances.codec("resourceKey", ITownResourceKey.CODEC)
+                    .optionalFieldOf("resources", Balances.empty()).forGetter(o -> new Balances<>(o.resources, o.unreadable)),
             Codec.DOUBLE.optionalFieldOf("occupiedCapacity").forGetter(o -> Optional.of(o.occupiedCapacity)),
             Codec.unboundedMap(Codec.STRING, net.minecraft.resources.ResourceLocation.CODEC.listOf())
                     .optionalFieldOf("demandOrders", Map.of()).forGetter(o -> o.demands.save()),
             Codec.unboundedMap(ResourceLocation.CODEC, ItemLimit.CODEC)
                     .optionalFieldOf("itemLimits", Map.of()).forGetter(o -> o.limits),
-            CodecUtil.mapCodec("itemStack", OLD_ITEM, "amount", Codec.DOUBLE)
-                    .optionalFieldOf("itemResources", Map.of()).forGetter(o -> Map.of()),
+            Balances.codec("itemStack", OLD_ITEM)
+                    .optionalFieldOf("itemResources", Balances.empty()).forGetter(o -> new Balances<>(Map.of(), o.unreadableItemStacks)),
             CodecUtil.mapCodec("virtualKey", OLD_VIRTUAL, "amount", Codec.DOUBLE)
                     .optionalFieldOf("virtualResources", Map.of()).forGetter(o -> Map.of())
     ).apply(t, TeamTownResourceHolder::restore));
 
     public TeamTownResourceHolder() {}
 
-    private static TeamTownResourceHolder restore(Optional<Map<ITownResourceKey, Double>> current,
-            Optional<Double> occupied, Map<String, List<net.minecraft.resources.ResourceLocation>> orders,
+    private static TeamTownResourceHolder restore(Balances<ITownResourceKey> current,
+            Optional<Double> ignoredOccupied, Map<String, List<net.minecraft.resources.ResourceLocation>> orders,
             Map<ResourceLocation, ItemLimit> limits,
-            Map<ItemStackResourceKey, Double> items, Map<VirtualResourceAttribute, Double> virtual) {
-        var balances = current.orElseGet(() -> {
-            Map<ITownResourceKey, Double> merged = new HashMap<>(items);
-            merged.putAll(virtual);
-            return merged;
-        });
-        var holder = occupied.isPresent() ? new TeamTownResourceHolder(balances, occupied.get())
-                : new TeamTownResourceHolder(balances);
+            Balances<ItemStackResourceKey> items, Map<VirtualResourceAttribute, Double> virtual) {
+        // A current save keeps the old maps only for entries that could not be read during migration.
+        Map<ITownResourceKey, Double> balances = new HashMap<>(current.readable());
+        items.readable().forEach((key, amount) -> balances.merge(key, amount, Double::sum));
+        virtual.forEach((key, amount) -> balances.merge(key, amount, Double::sum));
+        var holder = new TeamTownResourceHolder(balances);
+        holder.unreadable.addAll(current.unreadable());
+        holder.unreadableItemStacks.addAll(items.unreadable());
         holder.demands.load(orders);
         holder.limits = Map.copyOf(limits);
         return holder;
-    }
-
-    public TeamTownResourceHolder(Map<ITownResourceKey, Double> resources, double occupiedCapacity) {
-        this.resources.putAll(resources);
-        this.occupiedCapacity = occupiedCapacity;
-        this.resources.object2DoubleEntrySet().removeIf(entry -> entry.getDoubleValue() < DELTA);
-        updateCache();
     }
 
     //不输入已占用容量，自行计算。

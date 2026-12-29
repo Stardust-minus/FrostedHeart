@@ -23,6 +23,7 @@
   "gui.frostedheart.radio.purchase_error.space": "Not enough inventory space",
   "gui.frostedheart.radio.airdrop.queued": "Supplies added to the airdrop queue.",
   "gui.frostedheart.radio.airdrop.blocked": "No friendly or unclaimed drop zone within 3 chunks. Airdrop remains queued.",
+  "gui.frostedheart.radio.airdrop.no_sky": "This dimension has a ceiling, so airdrops cannot land. Return to open sky to receive it.",
   "gui.frostedheart.radio.airdrop.dispatched": "Airdrop dispatched near chunk (%s, %s).",
   "entity.frostedheart.supply_airdrop": "Supply airdrop",
   "commands.frostedheart.airdrop.spawned": "Test airdrop spawned at %s, %s, %s (8 bread, 16 torches, 12 iron ingots).",

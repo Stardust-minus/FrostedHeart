@@ -77,21 +77,16 @@ public abstract class AbstractTownBuildingBlock extends CBlock {
             // register the house to the town
             if (entity instanceof ServerPlayer placer) {
                 TeamDataHolder teamDataHolder = CTeamDataManager.get(placer);
-                //if (ITown.DEBUG_MODE) {
-                    if(townBlockEntity instanceof AbstractTownBuildingBlockEntity<?> abstractTownBuildingBlockEntity){
-
-                        if(teamDataHolder != null){
-                            abstractTownBuildingBlockEntity.townProvider = new TeamTownProvider(teamDataHolder.getId());
-                            abstractTownBuildingBlockEntity.setChanged();
-                        }
-                    }
-                //}
+                // Machines place blocks through a player without a team; there is no town to join then.
+                if (teamDataHolder == null) return;
+                if (townBlockEntity instanceof AbstractTownBuildingBlockEntity<?> abstractTownBuildingBlockEntity) {
+                    abstractTownBuildingBlockEntity.townProvider = new TeamTownProvider(teamDataHolder.getId());
+                    abstractTownBuildingBlockEntity.setChanged();
+                }
                 if (world instanceof ServerLevel serverLevel) {
                     TeamTown.from(placer).onCorePlaced(serverLevel, pos, townBlockEntity);
                 }
-                if(teamDataHolder != null){
-                    IOwnerTile.trySetOwner((BlockEntity) townBlockEntity, teamDataHolder.getId());
-                }
+                IOwnerTile.trySetOwner((BlockEntity) townBlockEntity, teamDataHolder.getId());
             }
         }
     }

@@ -72,17 +72,26 @@ public enum TownDemand {
 
     public static final class Rules {
         private final Map<String, List<ResourceLocation>> orders = new HashMap<>();
+        private Runnable listener = () -> {};
+
+        void setListener(Runnable listener) { this.listener = listener; }
 
         public Optional<List<ResourceLocation>> order(TownDemand demand) {
             return Optional.ofNullable(orders.get(demand.id()));
         }
 
         public void set(TownDemand demand, List<ResourceLocation> items) {
-            if (items.isEmpty()) reset(demand);
-            else orders.put(demand.id(), List.copyOf(new LinkedHashSet<>(items)));
+            if (items.isEmpty()) {
+                reset(demand);
+                return;
+            }
+            var next = List.copyOf(new LinkedHashSet<>(items));
+            if (!next.equals(orders.put(demand.id(), next))) listener.run();
         }
 
-        public void reset(TownDemand demand) { orders.remove(demand.id()); }
+        public void reset(TownDemand demand) {
+            if (orders.remove(demand.id()) != null) listener.run();
+        }
 
         /** Equal priority preserves the consumer's normal selection logic. */
         public int priority(TownDemand demand, ItemStackResourceKey key) {

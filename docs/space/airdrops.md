@@ -1,7 +1,7 @@
 # 补给空投
 
 - Status: Current
-- Last verified: 2026-12-01
+- Last verified: 2026-12-29
 - Scope: 队伍空投队列、领地筛选、投放冷却、实体降落与领取
 - Code anchors: `StationAirdropQueue`, `AirdropDispatcher`, `SupplyAirdropEntity`, `SupplyAirdropRenderer`, `StationSupplyService`
 
@@ -10,6 +10,8 @@
 ## 选址与等待
 
 调度器每 20 tick 尝试一次，优先围绕仍在本队且在线的购买者；购买者不在线或已离队时，使用一名在线队友。队伍无人在线则继续等待。
+
+有顶的维度（`DimensionType.hasCeiling`，如下界）不能投放，箱子会停在顶层基岩外侧。购买者在这种维度时改投给露天维度的在线队友；没有这样的队友则订单保留、不消耗冷却，消息栏提示一次。
 
 在目标玩家当前维度，以所在区块为圆心，区块偏移满足 `dx² + dz² ≤ 9`（最多半径 3 区块，共 29 个候选区块）。候选顺序随机。只有 FTB Chunks 未声明的区块，或声明给当前队伍的区块才能投放；不会使用其他队伍的领地。选址还须位于世界边界内且有可落地表。
 

@@ -828,7 +828,9 @@ public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentC
             ResourceKey<Level> authoritativeTownDimension
     ) {
         Objects.requireNonNull(parameters, "parameters");
-        if (warehouseTopologyRefreshInProgress) {
+        // Stock notices arrive before their transaction ends, when a changed warehouse size cannot be stored yet.
+        // The topology stays dirty and the next town update applies it.
+        if (warehouseTopologyRefreshInProgress || warehouseTopologyInitialized && resources.isInTransaction()) {
             return appliedWarehouseTopology;
         }
         if (warehouseTopologyInitialized
@@ -1046,6 +1048,7 @@ public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentC
             this.residents.setOnDetach(r -> r.setChangeEventListener(null));
             this.resources.setChangeListener(this.dataSyncCache);
             this.resources.setNotificationDispatcher(this::notifyResidentEffect);
+            this.resources.setRulesListener(this::persistentChanged);
             this.terrainResource.values().forEach(value -> value.setChangeListener(this::persistentChanged));
             this.residents.setOnChange((uuid)-> {this.dataSyncCache.onResidentChange(new TownResidentChangeEvent(this.residents, uuid));});
             this.residents.values().forEach(resident -> resident.setChangeEventListener(this.dataSyncCache));

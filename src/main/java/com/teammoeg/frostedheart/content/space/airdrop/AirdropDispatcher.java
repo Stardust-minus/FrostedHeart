@@ -57,8 +57,12 @@ public final class AirdropDispatcher {
     static void dispatch(MinecraftServer server,TeamDataHolder team,StationAirdropQueue queue) {
         long now=server.overworld().getGameTime();
         if(!queue.canDispatch(now))return;
-        List<ServerPlayer> online=new ArrayList<>(team.getOnlineMembers());
-        if(online.isEmpty())return;
+        if(team.getOnlineMembers().isEmpty())return;
+        // A ceiling would catch the crate on the far side of the dimension's roof: only players under open sky can receive one.
+        List<ServerPlayer> online=team.getOnlineMembers().stream().filter(p->!p.serverLevel().dimensionType().hasCeiling()).toList();
+        if(online.isEmpty()) {
+            notifyBlocked(team,queue,"gui.frostedheart.radio.airdrop.no_sky");return;
+        }
         var order=queue.first();
         ServerPlayer target=online.stream().filter(p->p.getUUID().equals(order.buyer())).findFirst().orElse(online.get(0));
         ServerLevel level=target.serverLevel();
@@ -78,6 +82,9 @@ public final class AirdropDispatcher {
             team.forEachOnline(player->player.sendSystemMessage(Component.translatable("gui.frostedheart.radio.airdrop.dispatched",chunk.x,chunk.z)));
             return;
         }
-        if(queue.shouldNotifyBlocked())team.forEachOnline(player->player.sendSystemMessage(Component.translatable("gui.frostedheart.radio.airdrop.blocked")));
+        notifyBlocked(team,queue,"gui.frostedheart.radio.airdrop.blocked");
+    }
+    private static void notifyBlocked(TeamDataHolder team,StationAirdropQueue queue,String reason) {
+        if(queue.shouldNotifyBlocked())team.forEachOnline(player->player.sendSystemMessage(Component.translatable(reason)));
     }
 }

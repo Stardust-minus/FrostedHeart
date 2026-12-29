@@ -1929,7 +1929,7 @@ Stage 3/4 JSON 新增：
 
 城镇管理的「库存上限」页签（`TownItemLimitsPanel`）列出有库存或已配置的物品，支持按名称或 ID 搜索。「仅看已设限」包括已保存为无限的条目。点击「添加物品」（窄窗口显示「+」）打开 `Editors.EDITOR_SIMPLE_ITEM`，确认选择后清空搜索、定位并选中该物品。新条目默认无限，已有规则保持原值。同一物品 ID 的不同 NBT 共用上限。库存最多显示四位小数，剩余空间按单品上限向下取整。
 
-输入 0 至 2147483647 的整数后点击「保存」生效。清空输入框后保存为无限（∞），保留条目并关闭销毁。「删除」移除规则，保留库存，仍有库存的物品继续出现在默认列表。规则随城镇保存在 `TeamTownResourceHolder.CODEC` 的 `itemLimits` 中，`maximum = -1` 表示已配置为无限（`ItemLimit.UNLIMITED`）。没有规则的物品默认无限制。删除命令 `DELETE_LIMIT` 和添加命令 `TownItemLimitPacket.ADD_IF_ABSENT` 不写入存档。
+输入 0 至 2147483647 的整数后点击「保存」生效。清空输入框后保存为无限（∞），保留条目并关闭销毁。「删除」移除规则，保留库存，仍有库存的物品继续出现在默认列表。规则随城镇保存在 `TeamTownResourceHolder.CODEC` 的 `itemLimits` 中，只改规则也会让城镇进入下一次存盘（`setRulesListener`），`maximum = -1` 表示已配置为无限（`ItemLimit.UNLIMITED`）。没有规则的物品默认无限制。删除命令 `DELETE_LIMIT` 和添加命令 `TownItemLimitPacket.ADD_IF_ABSENT` 不写入存档。
 
 关闭「销毁」时调低上限会保留已有库存，拒收新的超额部分。开启后点击「保存」会立即销毁现有超额部分，优先扣除无 NBT 的物品。规则修改和扣除在同一事务内完成。开启销毁且上限为 0 时会清空该物品，并销毁后续送入的全部该物品。删除规则无法恢复已经销毁的物品。
 
@@ -1937,15 +1937,17 @@ Stage 3/4 JSON 新增：
 
 ### 仓库存档兼容
 
-`TeamTownResourceHolder.restore` 优先读取 `resources`。该字段缺失时，合并历史分表 `itemResources` 和 `virtualResources`。缺少 `occupiedCapacity` 时按物品数量和需要占用容量的虚拟资源重算。缺少 `demandOrders` 时沿用默认消耗规则。再次保存只写统一库存，不重复写旧表。
+`TeamTownResourceHolder.restore` 读取 `resources`，并并入历史分表 `itemResources` 和 `virtualResources`。占用容量每次加载都按实际物品数量和需要占用容量的虚拟资源重算，`occupiedCapacity` 只为旧版本继续写出。缺少 `demandOrders` 时沿用默认消耗规则。再次保存只写统一库存，不重复写旧表。
+
+库存逐条读取（`TeamTownResourceHolder.Balances`）。当前安装读不出的条目，例如已移除模组的物品，不参与经营、不占容量、不发给客户端，记一条 `Town stock: set aside` 警告，存盘时按原来的字段原样写回。物品恢复注册后，下次加载自动回到库存。一条读不出不影响其他库存。以前注册表会把未知物品 ID 读成空气，两种以上物品同时消失时重复键使整个仓库解码失败并清空。旧版本已经写成 `minecraft:air` 的条目无法还原，加载时丢弃并释放容量。
 
 ### 仓储事务访问
 
-每个仓库同时只允许一个根事务。提交或回滚回调及库存通知结束前，重复调用 `openTransaction()` 会抛出 `IllegalStateException`。嵌套操作由当前事务的创建线程显式调用 `openChild()`。不同仓库可分别开启根事务。库存和容量直接从 `TeamTownResourceHolder` 查询。写入前用 try-with-resources 打开 `holder.openTransaction()`，在同一仓库实例上调用 `insert`、`extract` 等方法。仓库立即反映变动，每次写入都注册库存变更监听器。默认库存监听器的 `onCommit()` 为空，`onRollback()` 恢复修改前的数量、容量和规则。仓库按资源键记录首次修改前的数量。只有显式调用 `tx.commit()` 才会保留变动。未提交时，正常退出、提前返回和异常退出都会触发 `close()`，按操作逆序恢复库存、容量与上限规则。通过 `tx.addListener` 注册 `TransactionListener`。使用 `parent.openChild()` 打开子事务，子事务回滚时仅逆序执行本层监听器。内层提交把全部监听器移交父事务，最外层提交按注册顺序执行 `onCommit()`。未提交关闭时逆序执行当前作用域的 `onRollback()`。回调抛出运行时异常时，继续执行剩余回调，随后重新抛出首个异常。提交回调异常不会撤销提交。最外层所有提交回调成功后，仓库按资源键统一通知净变化。回调失败时不发送该批通知，已提交库存仍然保留。`extractLevels` 仅在指定等级区间内按升序或降序扣除，返回实际消耗的资源单位。要求足额的调用方在不足时关闭事务并回滚。存档编解码和初始构造保留内部数据访问。
+每个仓库同时只允许一个根事务。提交或回滚回调及库存通知结束前，重复调用 `openTransaction()` 会抛出 `IllegalStateException`。`isInTransaction()` 为真时，`TeamTownData.refreshWarehouseTopologyIfDirty` 沿用已应用的仓库拓扑，变更留到下一次城镇更新。嵌套操作由当前事务的创建线程显式调用 `openChild()`。不同仓库可分别开启根事务。库存和容量直接从 `TeamTownResourceHolder` 查询。写入前用 try-with-resources 打开 `holder.openTransaction()`，在同一仓库实例上调用 `insert`、`extract` 等方法。仓库立即反映变动，每次写入都注册库存变更监听器。默认库存监听器的 `onCommit()` 为空，`onRollback()` 恢复修改前的数量、容量和规则。仓库按资源键记录首次修改前的数量。只有显式调用 `tx.commit()` 才会保留变动。未提交时，正常退出、提前返回和异常退出都会触发 `close()`，按操作逆序恢复库存、容量与上限规则。通过 `tx.addListener` 注册 `TransactionListener`。使用 `parent.openChild()` 打开子事务，子事务回滚时仅逆序执行本层监听器。内层提交把全部监听器移交父事务，最外层提交按注册顺序执行 `onCommit()`。未提交关闭时逆序执行当前作用域的 `onRollback()`。回调抛出运行时异常时，继续执行剩余回调，随后重新抛出首个异常。提交回调异常不会撤销提交。最外层所有提交回调成功后，仓库按资源键统一通知净变化。回调失败时不发送该批通知，已提交库存仍然保留。`extractLevels` 仅在指定等级区间内按升序或降序扣除，返回实际消耗的资源单位。要求足额的调用方在不足时关闭事务并回滚。存档编解码和初始构造保留内部数据访问。
 
 ### 城镇需求与消耗顺序
 
-同一城镇的玩家共享规则。用 `/towndemand food set minecraft:bread minecraft:apple` 限定只使用面包和苹果，先扣面包。用 `/towndemand fuel set minecraft:charcoal minecraft:coal` 让铁匠铺优先烧木炭。省略 set 及物品列表可查看规则，换成 none 停用该需求的物品供应，reset 恢复默认。每次 set 会替换整份列表，物品 ID 匹配所有 NBT 变体。列表只能筛选原本符合条件的物品。
+同一城镇的玩家共享规则。用 `/towndemand food set minecraft:bread minecraft:apple` 限定只使用面包和苹果，先扣面包。用 `/towndemand fuel set minecraft:charcoal minecraft:coal` 让铁匠铺优先烧木炭。省略 set 及物品列表可查看规则，none 与 reset 都恢复默认（空列表等同于没有规则）。每次 set 会替换整份列表，物品 ID 匹配所有 NBT 变体。指令修改和界面修改一样同步给在线队员。列表只能筛选原本符合条件的物品。
 
 `TeamTownResourceHolder` 按城镇保存 `demandOrders`。旧存档默认不限制。`TownDemand.supplies` 返回具体库存键、物品数、单位折算值、等级与优先级，`available` 汇总当前可用量，随事务中的实际库存变化。食物按居民食物属性折算，燃料按整件 `#minecraft:coals` 计量。供餐按实际扣除量结算营养，铁匠铺的燃料与原料在同一事务中扣除。
 

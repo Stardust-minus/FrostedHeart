@@ -790,6 +790,38 @@ public final class TownBuildingGameTests {
                 });
     }
 
+    /** Scans read section copies that may be a moment old: a road finished together with a building must not wait for the periodic scan. */
+    @GameTest(template = "phase0a_empty", batch = "town_scan_new_road", timeoutTicks = 500)
+    public static void roadLaidTogetherWithABuildingLinksItSoon(GameTestHelper helper) {
+        var level = helper.getLevel();
+        TeamDataHolder holder = newTeam(helper, "new-road-town");
+        for (int x = 1; x <= 7; x++) level.setBlockAndUpdate(helper.absolutePos(new BlockPos(x, 1, 3)), Blocks.STONE.defaultBlockState());
+        List<BlockPos> houses = List.of(helper.absolutePos(new BlockPos(2, 2, 4)), helper.absolutePos(new BlockPos(6, 2, 4)),
+                helper.absolutePos(new BlockPos(12, 2, 4)));
+        for (BlockPos pos : houses.subList(0, 2)) placeCore(helper, holder, pos, FHBlocks.HOUSE.get());
+        long[] placed = {0};
+        var cache = com.teammoeg.frostedheart.content.town.block.blockscanner.TownSectionSnapshots.get(level);
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(roadWorking(holder).containsAll(houses.subList(0, 2)),
+                        "wait for the first two houses"))
+                // Copies from just before the road, as an earlier scan of the area leaves them.
+                .thenWaitUntil(() -> {
+                    for (int x = 8; x <= 14; x++) helper.assertTrue(cache.request(net.minecraft.core.SectionPos.of(
+                            helper.absolutePos(new BlockPos(x, 1, 3))).asLong()).isDone(), "wait for the section copies");
+                })
+                .thenExecute(() -> {
+                    for (int x = 8; x <= 14; x++) level.setBlockAndUpdate(helper.absolutePos(new BlockPos(x, 1, 3)), Blocks.STONE.defaultBlockState());
+                    placeCore(helper, holder, houses.get(2), FHBlocks.HOUSE.get());
+                    placed[0] = level.getGameTime();
+                })
+                .thenWaitUntil(() -> helper.assertTrue(roadWorking(holder).containsAll(houses), "the new house stays without its road"))
+                .thenExecute(() -> {
+                    com.teammoeg.frostedheart.FHMain.LOGGER.info("TOWN_NEW_ROAD linkedAfterTicks={}", level.getGameTime() - placed[0]);
+                    holder.removeData(FHSpecialDataTypes.TOWN_DATA);
+                    helper.succeed();
+                });
+    }
+
     @GameTest(template = "phase0a_empty", batch = "townReload", timeoutTicks = 400)
     public static void resourceReloadRetainsPendingDataAndProductionCarry(GameTestHelper helper) {
         TeamDataHolder holder = newTeam(helper, "building-resource-reload");

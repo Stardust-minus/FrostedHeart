@@ -17,6 +17,8 @@ public final class TownConnectivity {
     public static final int INTERVAL_TICKS = 1200;
     /** How long a town whose terrain is not loaded waits before it looks again. */
     public static final int UNLOADED_RETRY_TICKS = 100;
+    /** The longest a section copy keeps answering after one of its blocks changed. */
+    public static final int SNAPSHOT_LAG_TICKS = SectionSnapshotCache.DIRTY_TTL_TICKS + SectionSnapshotCache.GRACE_TICKS;
     public static final int SECTIONS_PER_TICK = TownSectionSnapshots.SECTIONS_PER_TICK;
     private static final ExecutorService WORKERS = Executors.newFixedThreadPool(2, task -> {
         Thread thread = new Thread(task, "town-connectivity");
@@ -33,6 +35,8 @@ public final class TownConnectivity {
         final List<Route> known;
         /** Sections this scan found unloaded. One worker runs a batch, so a plain map is enough. */
         final Map<Long, SectionSnapshotCache.Snapshot> missing = new HashMap<>();
+        /** Section copies this scan read. */
+        final Set<SectionSnapshotCache.Snapshot> read = new HashSet<>();
         volatile boolean cancelled;
         CompletableFuture<Result> result;
         Batch(Map<BlockPos, AbstractTownBuilding> buildings, BlockPos tower, Object dimension, SectionSnapshotCache cache,
@@ -82,6 +86,8 @@ public final class TownConnectivity {
     }
     private Batch batch;
     private long nextScan;
+    /** Set by a building change until a scan has finished for it. */
+    private boolean changePending;
     private Map<BlockPos, AbstractTownBuilding> observedBuildings = Map.of();
     private Map<BlockPos, List<BlockPos>> observedEntrances = Map.of();
     private BlockPos observedTower;
@@ -108,6 +114,7 @@ public final class TownConnectivity {
             observedDimension = level.dimension();
             observedBuildings = new HashMap<>(buildings);
             nextScan = 0;
+            changePending = true;
             if (batch != null) batch.cancelled = true;
             if (otherDimension) {
                 // Links found in another dimension say nothing about this one.
@@ -137,8 +144,12 @@ public final class TownConnectivity {
                 if (!batch.cancelled) com.teammoeg.frostedheart.FHMain.LOGGER.error("Town connectivity scan failed", failure);
             }
             boolean changed = batch.cancelled;
+            // A building is often placed right after its road or door. A scan that read a section from before those blocks
+            // looks once more when the copy is gone, instead of leaving the building unlinked for a whole interval.
+            boolean outdated = changePending && batch.read.stream().anyMatch(SectionSnapshotCache.Snapshot::dirty);
+            if (!changed) changePending = false;
             batch = null;
-            nextScan = level.getGameTime() + (changed ? 0 : INTERVAL_TICKS);
+            nextScan = level.getGameTime() + (changed ? 0 : outdated ? SNAPSHOT_LAG_TICKS : INTERVAL_TICKS);
         }
         if (buildings.isEmpty() || level.getGameTime() < nextScan) return;
         // Terrain only changes while it is loaded, so a town with none of it loaded has nothing new to find.
@@ -208,7 +219,7 @@ public final class TownConnectivity {
                 // Unloaded sections are never cached, so each search start would wait for them in the shared
                 // queue again: within one scan, one that was unloaded stays unloaded.
                 var snapshot=batch.missing.get(section.asLong());
-                if(snapshot==null){snapshot=load(section);if(snapshot.missing())batch.missing.put(section.asLong(),snapshot);}
+                if(snapshot==null){snapshot=load(section);if(snapshot.missing())batch.missing.put(section.asLong(),snapshot);else batch.read.add(snapshot);}
                 now=batch.cache.currentTick();
                 long check=snapshot.missing()?Long.MAX_VALUE:Math.min(snapshot.removeAt(),snapshot.expiresAt()>now?snapshot.expiresAt():now+1);
                 local=new Local(snapshot,check,snapshot.expiresAt());sections.put(section,local);
