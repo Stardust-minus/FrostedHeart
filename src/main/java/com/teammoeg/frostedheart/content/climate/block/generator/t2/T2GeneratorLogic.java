@@ -28,6 +28,7 @@ import com.teammoeg.frostedheart.bootstrap.common.FHMultiblocks;
 import com.teammoeg.frostedheart.content.climate.ClientClimateData;
 import com.teammoeg.frostedheart.content.climate.block.generator.GeneratorData;
 import com.teammoeg.frostedheart.content.climate.block.generator.GeneratorLogic;
+import com.teammoeg.frostedheart.content.steamenergy.HeatNetwork;
 import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 import com.teammoeg.frostedheart.util.client.FHClientUtils;
 
@@ -97,22 +98,23 @@ public class T2GeneratorLogic extends GeneratorLogic<T2GeneratorLogic, T2Generat
 
     @Override
     protected boolean tickFuel(IMultiblockContext<T2GeneratorState> ctx) {
-        if (!ctx.getState().manager.hasBounded()) {
-            ctx.getState().manager.setReconnector(() -> {
+        HeatNetwork manager = ctx.getState().manager;
+        if (!manager.hasBounded()) {
+            manager.setReconnector(() -> {
+                claimOutlet(ctx);
                 BlockPos networkPos = ctx.getLevel().toAbsolute(NETWORK_CAP.posInMultiblock());
                 Direction dir = NETWORK_CAP.side().forFront(ctx.getLevel().getOrientation());
                // System.out.println(networkPos.relative(dir)+"-"+dir);
-                ctx.getState().manager.connectTo(ctx.getLevel().getRawLevel(),networkPos.relative(dir),networkPos, dir.getOpposite());
+                manager.connectTo(ctx.getLevel().getRawLevel(),networkPos.relative(dir),networkPos, dir.getOpposite());
             });
-        }
-       
- 
-    	if(!ctx.getState().endpoint.hasValidNetwork()) {
-            BlockPos pos = ctx.getLevel().toAbsolute(NETWORK_CAP.posInMultiblock());
+            // The master invalidates its outlet on disassembly and chunk unload, whichever block was broken.
             Level level = ctx.getLevel().getRawLevel();
-            ctx.getState().manager.addEndpoint(ctx.getState().heatCap.cast(ctx), 0, level, pos);
+            ctx.getState().heatCap.get(ctx).addListener(ignored -> manager.invalidate(level));
         }
-        
+
+        // Another tower served these pipes until it was retired: take them over.
+        if (claimOutlet(ctx)) manager.requestUpdate();
+
         if (ctx.getState().manager.getNetworkSize()<=2) {
             ctx.getState().manager.requestSlowUpdate();
         }
@@ -121,6 +123,14 @@ public class T2GeneratorLogic extends GeneratorLogic<T2GeneratorLogic, T2Generat
         this.tickLiquid(ctx,active);
         tickControls(ctx);
         return active;
+    }
+
+    /** Joins the outlet to this tower's own network unless another network is already serving it. */
+    private static boolean claimOutlet(IMultiblockContext<T2GeneratorState> ctx) {
+        T2GeneratorState state = ctx.getState();
+        if (state.endpoint.hasValidNetwork()) return false;
+        BlockPos pos = ctx.getLevel().toAbsolute(NETWORK_CAP.posInMultiblock());
+        return state.manager.addEndpoint(state.heatCap.cast(ctx), 0, ctx.getLevel().getRawLevel(), pos);
     }
 
     private void tickLiquid(IMultiblockContext<T2GeneratorState> ctx, boolean active) {

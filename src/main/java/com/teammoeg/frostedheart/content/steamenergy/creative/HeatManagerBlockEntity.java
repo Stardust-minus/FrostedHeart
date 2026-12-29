@@ -85,6 +85,12 @@ public class HeatManagerBlockEntity extends HeatBlockEntity implements NetworkCo
     }
 
     @Override
+    public void onChunkUnloaded() {
+        super.onChunkUnloaded();
+        manager.invalidate(level);
+    }
+
+    @Override
     public void destroy() {
         super.destroy();
         manager.invalidate(level);

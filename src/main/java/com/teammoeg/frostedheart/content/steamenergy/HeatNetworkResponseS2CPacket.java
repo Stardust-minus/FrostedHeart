@@ -22,6 +22,7 @@ package com.teammoeg.frostedheart.content.steamenergy;
 import com.teammoeg.chorda.io.SerializeUtil;
 import com.teammoeg.chorda.network.CMessage;
 import com.teammoeg.frostedheart.content.climate.render.goggle.TemperatureGoggleRenderer;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraftforge.network.NetworkEvent;
 
@@ -38,8 +39,9 @@ public class HeatNetworkResponseS2CPacket implements CMessage {
     }
 
     public HeatNetworkResponseS2CPacket(FriendlyByteBuf buffer) {
-        this.data = new ClientHeatNetworkData(
-                buffer.readBlockPos(),
+        BlockPos pos = buffer.readBlockPos();
+        this.data = buffer.readBoolean() ? new ClientHeatNetworkData(pos) : new ClientHeatNetworkData(
+                pos,
                 buffer.readFloat(),
                 buffer.readFloat(),
                 SerializeUtil.readList(buffer, HeatEndpoint::readNetwork)
@@ -49,10 +51,11 @@ public class HeatNetworkResponseS2CPacket implements CMessage {
     @Override
     public void encode(FriendlyByteBuf buffer) {
         buffer.writeBlockPos(data.pos);
+        buffer.writeBoolean(data.invalid);
+        if (data.invalid) return;
         buffer.writeFloat(data.totalEndpointOutput);
         buffer.writeFloat(data.totalEndpointIntake);
         SerializeUtil.writeList(buffer, data.endpoints, HeatEndpoint::writeNetwork);
-        buffer.writeBoolean(data.invalid);
     }
 
     @Override
