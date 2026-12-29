@@ -35,6 +35,8 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
  */
 public final class SpatialGrid {
 
+	/** cell 边长 2 方块 / Cells are 2 blocks wide */
+	static final int CELL_SHIFT = 1;
 	private static final int VISIBILITY_CELL_SHIFT = 4;
 	private static final int VISIBILITY_QUERY_HALO = 1;
 	private final Long2ObjectOpenHashMap<IntArrayList> cells = new Long2ObjectOpenHashMap<>();
@@ -52,7 +54,7 @@ public final class SpatialGrid {
 	 * @return cell 键 / cell key
 	 */
 	public static long cellKey(int blockX, int blockZ) {
-		return ((long) (blockX >> 1) << 32) | ((blockZ >> 1) & 0xFFFFFFFFL);
+		return ((long) (blockX >> CELL_SHIFT) << 32) | ((blockZ >> CELL_SHIFT) & 0xFFFFFFFFL);
 	}
 
 	/**
@@ -97,8 +99,8 @@ public final class SpatialGrid {
 	 * @param out 输出列表（调用方负责清空） / output list (caller clears it)
 	 */
 	public void queryNeighbors(int blockX, int blockZ, IntArrayList out) {
-		int cx = blockX >> 1;
-		int cz = blockZ >> 1;
+		int cx = blockX >> CELL_SHIFT;
+		int cz = blockZ >> CELL_SHIFT;
 		for (int dx = -1; dx <= 1; dx++)
 			for (int dz = -1; dz <= 1; dz++) {
 				IntArrayList list = cells.get(((long) (cx + dx) << 32) | ((cz + dz) & 0xFFFFFFFFL));

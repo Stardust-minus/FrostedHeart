@@ -19,11 +19,12 @@
 
 package com.teammoeg.frostedheart.mixin.minecraft.misc;
 
-import com.teammoeg.frostedheart.util.mixin.PendingBroadcastHolder;
+import com.teammoeg.frostedheart.util.mixin.ActiveChunkHolders;
+import com.teammoeg.frostedheart.util.mixin.ActiveChunkSource;
 import net.minecraft.server.level.ChunkHolder;
+import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.DistanceManager;
 import net.minecraft.server.level.ServerChunkCache;
-import net.minecraft.world.level.chunk.LevelChunk;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -36,23 +37,21 @@ import org.spongepowered.asm.mixin.injection.Redirect;
  * A chunk far from all players is only ticked when a ticket forces it, and otherwise only sends pending changes.
  */
 @Mixin(ServerChunkCache.class)
-public abstract class ServerChunkCacheMixin_IdleChunks {
+public abstract class ServerChunkCacheMixin_IdleChunks implements ActiveChunkSource {
     @Shadow
     @Final
     private DistanceManager distanceManager;
+    @Unique
+    private final ActiveChunkHolders frostedheart$activeChunkHolders = new ActiveChunkHolders();
 
-    @Redirect(method = "tickChunks", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/server/level/ChunkHolder;getTickingChunk()Lnet/minecraft/world/level/chunk/LevelChunk;"))
-    private LevelChunk frostedheart$skipIdleChunk(ChunkHolder holder) {
-        return frostedheart$isIdle(holder) ? null : holder.getTickingChunk();
+    @Override
+    public ActiveChunkHolders frostedheart$getActiveChunkHolders() {
+        return frostedheart$activeChunkHolders;
     }
 
-    @Unique
-    private boolean frostedheart$isIdle(ChunkHolder holder) {
-        if (((PendingBroadcastHolder) holder).frostedheart$hasPendingBroadcast()) {
-            return false;
-        }
-        long position = holder.getPos().toLong();
-        return !distanceManager.hasPlayersNearby(position) && !distanceManager.shouldForceTicks(position);
+    @Redirect(method = "tickChunks", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/server/level/ChunkMap;getChunks()Ljava/lang/Iterable;"))
+    private Iterable<ChunkHolder> frostedheart$visitActiveChunks(ChunkMap chunks) {
+        return frostedheart$activeChunkHolders.collect(distanceManager, chunks);
     }
 }

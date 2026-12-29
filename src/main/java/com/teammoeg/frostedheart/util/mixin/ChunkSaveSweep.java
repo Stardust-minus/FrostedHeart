@@ -23,30 +23,62 @@ import it.unimi.dsi.fastutil.HashCommon;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.objects.ObjectIterator;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.NoSuchElementException;
 import net.minecraft.server.level.ChunkHolder;
 
-/** Reusable iterator over one slice of the loaded chunks. Consecutive sweeps cover every chunk once per cycle. */
+/**
+ * Reusable iterator over one slice of the loaded chunks. Consecutive sweeps cover every chunk once per cycle.
+ * The chunks are split into slices once per cycle, so a chunk loaded during a cycle is first visited in the next one.
+ */
 public final class ChunkSaveSweep implements ObjectIterator<ChunkHolder> {
     public static final int SWEEPS_PER_CYCLE = 20;
 
-    private ObjectIterator<Long2ObjectMap.Entry<ChunkHolder>> entries;
+    private final List<List<ChunkHolder>> slices = new ArrayList<>(SWEEPS_PER_CYCLE);
+    private Long2ObjectLinkedOpenHashMap<ChunkHolder> loaded;
+    /** {@link net.minecraft.server.level.ChunkMap} publishes a new map for every change and never edits a published one. */
+    private Long2ObjectLinkedOpenHashMap<ChunkHolder> loadedAtSplit;
     private ChunkHolder next;
-    private int slice;
+    private int slice = SWEEPS_PER_CYCLE - 1;
+    private int position;
+
+    public ChunkSaveSweep() {
+        for (int index = 0; index < SWEEPS_PER_CYCLE; index++) {
+            slices.add(new ArrayList<>());
+        }
+    }
 
     public ChunkSaveSweep begin(Long2ObjectLinkedOpenHashMap<ChunkHolder> chunks) {
-        slice = (slice + 1) % SWEEPS_PER_CYCLE;
-        entries = chunks.long2ObjectEntrySet().fastIterator();
+        loaded = chunks;
+        // Unloaded holders must not stay reachable from a finished slice.
+        slices.get(slice).clear();
+        if (++slice == SWEEPS_PER_CYCLE) {
+            slice = 0;
+            split(chunks);
+        }
+        position = 0;
         advance();
         return this;
     }
 
-    private void advance() {
-        next = null;
-        while (next == null && entries.hasNext()) {
+    private void split(Long2ObjectLinkedOpenHashMap<ChunkHolder> chunks) {
+        loadedAtSplit = chunks;
+        ObjectIterator<Long2ObjectMap.Entry<ChunkHolder>> entries = chunks.long2ObjectEntrySet().fastIterator();
+        while (entries.hasNext()) {
             Long2ObjectMap.Entry<ChunkHolder> entry = entries.next();
-            if (Math.floorMod(HashCommon.mix(entry.getLongKey()), SWEEPS_PER_CYCLE) == slice) {
-                next = entry.getValue();
+            slices.get(Math.floorMod(HashCommon.mix(entry.getLongKey()), SWEEPS_PER_CYCLE)).add(entry.getValue());
+        }
+    }
+
+    private void advance() {
+        List<ChunkHolder> holders = slices.get(slice);
+        next = null;
+        while (next == null && position < holders.size()) {
+            ChunkHolder holder = holders.get(position++);
+            // The chunk can have been unloaded since the cycle started.
+            if (loaded == loadedAtSplit || loaded.get(holder.getPos().toLong()) == holder) {
+                next = holder;
             }
         }
     }

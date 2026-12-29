@@ -31,24 +31,36 @@ import com.teammoeg.frostedheart.content.climate.thermal.persistence.minecraft.M
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.MinecraftThermalEvents;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.MinecraftThermalInput;
 import com.teammoeg.frostedheart.infrastructure.data.FHRecipeCachingReloadListener;
+import com.teammoeg.frostedheart.util.mixin.ActiveChunkHolders;
 import com.teammoeg.frostedheart.util.mixin.ChunkSaveSweep;
 import com.teammoeg.frostedheart.util.mixin.PendingBroadcastHolder;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import java.lang.management.ManagementFactory;
+import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ChunkHolder;
+import net.minecraft.server.level.ChunkMap;
+import net.minecraft.server.level.DistanceManager;
+import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.profiling.InactiveProfiler;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -58,6 +70,8 @@ import net.minecraft.world.ticks.LevelChunkTicks;
 import net.minecraft.world.ticks.LevelTicks;
 import net.minecraft.world.ticks.ScheduledTick;
 import net.minecraft.world.ticks.TickPriority;
+import net.minecraftforge.common.util.FakePlayer;
+import net.minecraftforge.common.util.FakePlayerFactory;
 import net.minecraftforge.common.world.ForgeChunkManager;
 import net.minecraftforge.event.TagsUpdatedEvent;
 import net.minecraftforge.gametest.GameTestHolder;
@@ -237,6 +251,53 @@ public final class ServerTickCostGameTests {
         });
     }
 
+    @GameTest(template = "phase0a_empty", batch = "tick_idle_light_broadcast", timeoutTicks = 40)
+    public static void lightChangesInIdleChunkAreStillSent(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos position = helper.absolutePos(new BlockPos(2, 3, 2));
+        ChunkHolder holder = findHolder(level, new ChunkPos(position));
+        holder.sectionLightChanged(LightLayer.BLOCK, SectionPos.blockToSectionCoord(position.getY()));
+        helper.assertTrue(((PendingBroadcastHolder) holder).frostedheart$hasPendingBroadcast(),
+                "A light change must mark its chunk for a broadcast");
+        helper.runAfterDelay(20, () -> {
+            helper.assertTrue(!((PendingBroadcastHolder) holder).frostedheart$hasPendingBroadcast(),
+                    "A chunk without players nearby must still send its light");
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "phase0a_empty", batch = "tick_active_chunks", timeoutTicks = 200)
+    public static void activeChunksMatchAScanOfAllLoadedChunks(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ChunkMap chunks = level.getChunkSource().chunkMap;
+        DistanceManager distances = distanceManager(level);
+        BlockPos owner = helper.absolutePos(new BlockPos(2, 2, 2));
+        SectionPos playerSection = SectionPos.of(owner);
+        FakePlayer player = FakePlayerFactory.getMinecraft(level);
+        // Beyond the eight chunks around the player, and once more inside them.
+        ChunkPos forced = new ChunkPos(playerSection.x() + 12, playerSection.z());
+        ChunkPos forcedNearby = new ChunkPos(playerSection.x() + 1, playerSection.z());
+        helper.assertTrue(activeChunks(helper, level, distances, chunks) == 0, "Without players no chunk is active");
+        distances.addPlayer(playerSection, player);
+        ForgeChunkManager.forceChunk(level, FHMain.MODID, owner, forced.x, forced.z, true, true);
+        ForgeChunkManager.forceChunk(level, FHMain.MODID, owner, forcedNearby.x, forcedNearby.z, true, true);
+        helper.runAfterDelay(60, () -> {
+            int active;
+            try {
+                active = activeChunks(helper, level, distances, chunks);
+                helper.assertTrue(distances.hasPlayersNearby(playerSection.chunk().toLong())
+                        && !distances.hasPlayersNearby(forced.toLong()), "The fixture must cover near and far chunks");
+            } finally {
+                ForgeChunkManager.forceChunk(level, FHMain.MODID, owner, forced.x, forced.z, false, true);
+                ForgeChunkManager.forceChunk(level, FHMain.MODID, owner, forcedNearby.x, forcedNearby.z, false, true);
+                distances.removePlayer(playerSection, player);
+            }
+            helper.assertTrue(active > 2, "Chunks near the player must be active, got " + active);
+            helper.assertTrue(activeChunks(helper, level, distances, chunks) == 0, "No chunk stays active afterwards");
+            helper.succeed();
+        });
+    }
+
     @GameTest(template = "phase0a_empty", batch = "tick_forced_chunk", timeoutTicks = 100)
     public static void forcedChunkWithoutPlayersKeepsTicking(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
@@ -342,6 +403,37 @@ public final class ServerTickCostGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "phase0a_empty", batch = "tick_save_sweep_changes", timeoutTicks = 40)
+    public static void saveSweepFollowsLoadedAndUnloadedChunks(GameTestHelper helper) {
+        Long2ObjectLinkedOpenHashMap<ChunkHolder> all = new Long2ObjectLinkedOpenHashMap<>();
+        for (ChunkHolder holder : helper.getLevel().getChunkSource().chunkMap.getChunks()) {
+            all.put(holder.getPos().toLong(), holder);
+        }
+        ChunkSaveSweep sweep = new ChunkSaveSweep();
+        Set<ChunkHolder> visited = new HashSet<>();
+        Long2ObjectLinkedOpenHashMap<ChunkHolder> loaded = all.clone();
+        ChunkHolder late = loaded.removeLast();
+        sweep.begin(loaded).forEachRemaining(visited::add);
+        // The map is replaced by a changed copy, as ChunkMap does when chunks load and unload.
+        Set<ChunkHolder> unloaded = new HashSet<>();
+        loaded = loaded.clone();
+        while (loaded.size() > all.size() / 2) {
+            unloaded.add(loaded.removeFirst());
+        }
+        unloaded.removeAll(visited);
+        loaded.put(late.getPos().toLong(), late);
+        for (int call = 1; call < ChunkSaveSweep.SWEEPS_PER_CYCLE; call++) {
+            sweep.begin(loaded).forEachRemaining(visited::add);
+        }
+        helper.assertTrue(!unloaded.isEmpty() && Collections.disjoint(visited, unloaded),
+                "A chunk unloaded during a cycle must not be visited");
+        for (int call = 0; call < ChunkSaveSweep.SWEEPS_PER_CYCLE; call++) {
+            sweep.begin(loaded).forEachRemaining(visited::add);
+        }
+        helper.assertTrue(visited.containsAll(loaded.values()), "The next cycle must visit every loaded chunk");
+        helper.succeed();
+    }
+
     /** The rule that decided section eligibility before the flags were cached. */
     private static boolean needsClimateTick(BlockState state) {
         StateTransitionData transition = StateTransitionData.getData(state);
@@ -360,6 +452,42 @@ public final class ServerTickCostGameTests {
 
     private static LevelChunkSection emptySection(ServerLevel level) {
         return new LevelChunkSection(level.registryAccess().registryOrThrow(Registries.BIOME));
+    }
+
+    /** Compares the direct lookup with a scan. Returns the number of chunks that are active without pending changes. */
+    private static int activeChunks(GameTestHelper helper, ServerLevel level, DistanceManager distances, ChunkMap chunks) {
+        ActiveChunkHolders lookup = new ActiveChunkHolders();
+        Set<ChunkHolder> expected = new HashSet<>();
+        int active = 0;
+        for (ChunkHolder holder : chunks.getChunks()) {
+            long position = holder.getPos().toLong();
+            boolean ticking = holder.getTickingChunk() != null;
+            if (((PendingBroadcastHolder) holder).frostedheart$hasPendingBroadcast()) {
+                lookup.enqueue(holder);
+                if (ticking) {
+                    expected.add(holder);
+                }
+            } else if (ticking && (distances.hasPlayersNearby(position) || distances.shouldForceTicks(position))) {
+                expected.add(holder);
+                active++;
+            }
+        }
+        List<ChunkHolder> found = new ArrayList<>(lookup.collect(distances, chunks));
+        found.removeIf(holder -> holder.getTickingChunk() == null);
+        helper.assertTrue(new HashSet<>(found).size() == found.size(), "A chunk must not be visited twice in one tick");
+        helper.assertTrue(expected.equals(new HashSet<>(found)),
+                "The lookup must find the chunks of a full scan: found=" + found.size() + ", scan=" + expected.size());
+        return active;
+    }
+
+    private static DistanceManager distanceManager(ServerLevel level) {
+        try {
+            Field field = ServerChunkCache.class.getDeclaredField("distanceManager");
+            field.setAccessible(true);
+            return (DistanceManager) field.get(level.getChunkSource());
+        } catch (ReflectiveOperationException exception) {
+            throw new AssertionError(exception);
+        }
     }
 
     private static ChunkHolder findHolder(ServerLevel level, ChunkPos chunkPos) {
