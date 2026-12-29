@@ -94,6 +94,34 @@ public final class WeatherSoundProbeGameTests {
         helper.succeed();
     }
 
+    /** Walks and pauses of a listener at 20 ticks a second, counting the probes that ClientWeatherSound would run. */
+    @GameTest(template = "phase0a_empty", timeoutTicks = 20)
+    public static void probesFollowTheListenersMovement(GameTestHelper helper) {
+        helper.assertTrue(probesOver(200, 0.0) == 50, "a still listener is probed " + probesOver(200, 0.0)
+                + " times in 200 ticks instead of 50");
+        helper.assertTrue(probesOver(200, 0.216) == 100, "a walking listener is probed " + probesOver(200, 0.216)
+                + " times in 200 ticks instead of 100");
+        helper.assertTrue(probesOver(200, 5.0) == 200, "a listener that jumps 5 blocks a tick is probed "
+                + probesOver(200, 5.0) + " times in 200 ticks instead of every tick");
+        helper.assertTrue(AcousticProbe.isProbeDue(1, 0.0, true), "a change next to the listener waits for a probe");
+        helper.assertTrue(AcousticProbe.isProbeDue(1, Double.NaN, false), "an unknown distance waits for a probe");
+        helper.succeed();
+    }
+
+    private static int probesOver(int ticks, double blocksPerTick) {
+        int probes = 0;
+        int sinceProbe = 0;
+        for (int tick = 0; tick < ticks; tick++) {
+            sinceProbe++;
+            double moved = blocksPerTick * sinceProbe;
+            if (AcousticProbe.isProbeDue(sinceProbe, moved * moved, false)) {
+                probes++;
+                sinceProbe = 0;
+            }
+        }
+        return probes;
+    }
+
     @GameTest(template = "phase0a_empty", timeoutTicks = 20)
     public static void outdoorLeeAndDeepRavineContrast(GameTestHelper helper) {
         // Wall along Z at x = -3, height y = 1..5; wind blows toward +X (so upwind is -X, right into the wall).

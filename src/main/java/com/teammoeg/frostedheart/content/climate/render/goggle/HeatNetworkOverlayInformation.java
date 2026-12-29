@@ -34,21 +34,36 @@ import java.util.List;
 
 /** Owns live heat-network data and its goggles text adapter. */
 final class HeatNetworkOverlayInformation {
+    /** Every reply lists all endpoints of the network, so the readout is refreshed four times a second. */
+    static final int REFRESH_TICKS = 5;
+
     private ClientHeatNetworkData data;
+    private long lastRequestTick;
 
     boolean hasData() { return data != null && !data.invalid(); }
     ClientHeatNetworkData getData() { return data; }
     void setData(ClientHeatNetworkData data) { this.data = data; }
 
-    /** Requests live data before block tooltip callbacks, preserving the original per-frame cadence. */
+    /**
+     * Requests live data before block tooltip callbacks: at once for a new target, then every {@link #REFRESH_TICKS}
+     * while the same target is inspected, however many frames are drawn in between.
+     */
     void request(GoggleOverlayContext context) {
         boolean blockProvider = context.blockEntity() instanceof IHaveGoggleInformation
                 && context.blockEntity() instanceof HeatNetworkProvider;
         boolean multiblockProvider = context.multiblock() instanceof IHaveGoggleInformation
                 && context.multiblock() instanceof HeatNetworkProvider;
         if (!context.wearingGoggles() || !(blockProvider || multiblockProvider)) return;
+        long tick = context.level().getGameTime();
         if (data == null || !data.pos.equals(context.position())) data = new ClientHeatNetworkData(context.position());
+        else if (!isRefreshDue(tick, lastRequestTick)) return;
+        lastRequestTick = tick;
         FHNetwork.INSTANCE.sendToServer(new HeatNetworkRequestC2SPacket(context.position()));
+    }
+
+    /** Whether a target already asked for should be asked for again. A clock that went back counts as due. */
+    static boolean isRefreshDue(long tick, long lastRequestTick) {
+        return tick < lastRequestTick || tick - lastRequestTick >= REFRESH_TICKS;
     }
 
     /** Appends network summary and matching endpoint rates in the original order. */

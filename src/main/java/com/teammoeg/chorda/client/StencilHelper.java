@@ -27,6 +27,7 @@ import java.util.function.Supplier;
 import org.joml.Matrix4f;
 import org.lwjgl.opengl.GL11;
 
+import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
@@ -170,6 +171,8 @@ public class StencilHelper {
 	}
 	private static List<StencilStackElement> stencilStack=new ArrayList<>(256);
 	private static int currentIndex;
+	/** 当前层树还没有用过模板缓冲 / The current layer tree has not used the stencil buffer yet */
+	private static boolean clearPending;
 	private StencilHelper() {
 	}
 	 /**
@@ -182,6 +185,17 @@ public class StencilHelper {
      */
 	public static StencilStackElement pushStencil() {
 		RenderSystem.assertOnRenderThread();
+		if(clearPending) {
+			clearPending=false;
+			// Clearing obeys the scissor test, and the first layer may be pushed inside a scissored element.
+			boolean scissor=GL11.glIsEnabled(GL11.GL_SCISSOR_TEST);
+			if(scissor)
+				GlStateManager._disableScissorTest();
+			resetStencilState();
+			clearStencil();
+			if(scissor)
+				GlStateManager._enableScissorTest();
+		}
 		StencilStackElement elem=null;
 		if(currentIndex>=stencilStack.size()) {
 			stencilStack.add(elem=new StencilStackElement());
@@ -212,6 +226,26 @@ public class StencilHelper {
 		element.pop();
 		
 	}
+	/**
+     * 开始绘制一棵层树。重置状态和清空缓冲推迟到第一次{@link #pushStencil()}，
+     * 所以没有裁剪内容的层树不产生任何GL调用。每一层弹出时已把自己写入的值减回去，结束后缓冲仍为0。
+     * <p>
+     * Starts drawing a layer tree. Resetting the state and clearing the buffer wait for the first
+     * {@link #pushStencil()}, so a tree that clips nothing makes no GL call. Each layer takes back what it wrote when
+     * it is popped, so the buffer is 0 again afterwards.
+     */
+	public static void beginLayers() {
+		clearPending=currentIndex==0;
+	}
+	/**
+     * 结束层树，此后在层树之外推入的模板不再触发清空。
+     * <p>
+     * Ends a layer tree, so that a stencil pushed outside of one no longer clears the buffer.
+     */
+	public static void endLayers() {
+		clearPending=false;
+		assertStencilEmpty();
+	}
 	public static void resetStencilState() {
 		
 		RenderSystem.stencilMask(0x00);
@@ -219,9 +253,9 @@ public class StencilHelper {
 		RenderSystem.stencilOp(GL11.GL_KEEP, GL11.GL_KEEP, GL11.GL_KEEP);
 	}
 	 /**
-     * 清空模板缓冲为0。需在使用本辅助类前后调用，且调用时模板栈必须为空。
+     * 清空模板缓冲为0，调用时模板栈必须为空。由{@link #pushStencil()}在每棵层树第一次使用模板时调用。
      * <p>
-     * Clears stencil buffer to 0. Should be called before and after using this helper, and stencil stack must be empty when called.
+     * Clears stencil buffer to 0. The stencil stack must be empty. {@link #pushStencil()} calls it when a layer tree first uses the stencil.
      */
 	public static void clearStencil() {
 		assertStencilEmpty();

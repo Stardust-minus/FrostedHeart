@@ -54,6 +54,13 @@ public final class AcousticProbe {
     public static final float BFS_TRIGGER_OPEN_SHARE = 0.35F;
     public static final int BFS_THROTTLE_TICKS = 4;
 
+    /** Ticks between two probes of a listener that stands still, and of one that moves. */
+    public static final int STILL_PROBE_TICKS = 4;
+    public static final int MOVING_PROBE_TICKS = 2;
+    /** Blocks from the last probed position up to which a listener stands still, and beyond which it is probed at once. */
+    public static final double STILL_DISTANCE = 0.05;
+    public static final double JUMP_DISTANCE = 4.0;
+
     private static final float RAY_OPEN_FADE_START = 10.0F;
     private static final float ROOF_COVERAGE_RADIUS = 1.5F;
     private static final float BFS_BUDGET_FADE_START = 0.40F * BFS_MAX_VISITED;
@@ -203,6 +210,22 @@ public final class AcousticProbe {
         lastBfsDelta = 0.0F;
         lastOpenRayCount = 0;
         lastSkyDepth = 0.0F;
+    }
+
+    /**
+     * Whether the surroundings are probed again this tick. The synthesizer smooths what it hears of them over
+     * {@code 280 ms}, so probes every {@link #MOVING_PROBE_TICKS} ticks while moving and every
+     * {@link #STILL_PROBE_TICKS} while standing still sound the same as a probe every tick.
+     *
+     * @param ticksSinceProbe ticks since the last probe, at least 1
+     * @param movedSquared square of the distance in blocks from the last probed position
+     * @param forceImmediate whether something near the listener changed, or nothing was probed yet
+     */
+    public static boolean isProbeDue(int ticksSinceProbe, double movedSquared, boolean forceImmediate) {
+        if (forceImmediate || ticksSinceProbe >= STILL_PROBE_TICKS || !(movedSquared <= JUMP_DISTANCE * JUMP_DISTANCE)) {
+            return true;
+        }
+        return ticksSinceProbe >= MOVING_PROBE_TICKS && movedSquared > STILL_DISTANCE * STILL_DISTANCE;
     }
 
     /**

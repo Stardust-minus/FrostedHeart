@@ -36,6 +36,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.lang.management.ManagementFactory;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Random;
@@ -423,6 +424,59 @@ public final class LampLightGameTests {
         helper.assertTrue(!dark.shaderLitBoxes(lows, highs), "a field without light gives the shader a lit box");
         helper.assertTrue(lows[0] > highs[0], "a cascade without light gives the shader the box from " + lows[0]
                 + " to " + highs[0]);
+        helper.succeed();
+    }
+
+    /**
+     * fillBox copies rows that hold no light at once. It must leave the cells, lit boxes, coarse masks and dirty bricks
+     * that writing each cell leaves, in windows whose slots wrap and among lit cells.
+     */
+    @GameTest(template = "phase0a_empty", timeoutTicks = 600)
+    public static void filledBoxesMatchCellsWrittenOneByOne(GameTestHelper helper) {
+        Random random = new Random(20261229L);
+        LampLightCascade filled = new LampLightCascade(2, 4, 4, 64, 96, 64);
+        LampLightCascade written = new LampLightCascade(2, 4, 4, 64, 96, 64);
+        for (int round = 0; round < 40; round++) {
+            int originX = random.nextInt(400) - 200;
+            int originY = random.nextInt(400) - 200;
+            int originZ = random.nextInt(400) - 200;
+            filled.place(originX, originY, originZ, false);
+            written.place(originX, originY, originZ, false);
+            filled.clearDirty();
+            written.clearDirty();
+            for (int box = 0; box < 12; box++) {
+                int lowX = originX + random.nextInt(64);
+                int lowY = originY + random.nextInt(96);
+                int lowZ = originZ + random.nextInt(64);
+                int highX = lowX + random.nextInt(originX + 65 - lowX);
+                int highY = lowY + random.nextInt(originY + 97 - lowY);
+                int highZ = lowZ + random.nextInt(originZ + 65 - lowZ);
+                short light = random.nextInt(4) == 0 ? LampLightField.toHalf(random.nextFloat()) : 0;
+                short air = LampLightField.toHalf(random.nextFloat());
+                filled.fillBox(lowX, lowY, lowZ, highX, highY, highZ, light, air);
+                for (int z = lowZ; z < highZ; z++) {
+                    for (int y = lowY; y < highY; y++) {
+                        for (int x = lowX; x < highX; x++) {
+                            written.put(x, y, z, light, air);
+                        }
+                    }
+                }
+                written.markBoxDirty(lowX, lowY, lowZ, highX, highY, highZ);
+            }
+            helper.assertTrue(filled.values().equals(written.values()), "the cells differ in round " + round);
+            int[] filledBox = new int[6];
+            int[] writtenBox = new int[6];
+            helper.assertTrue(filled.litBox(filledBox) == written.litBox(writtenBox)
+                    && Arrays.equals(filledBox, writtenBox), "the lit boxes differ in round " + round);
+            for (int word = 0; word < LampLightCascade.COARSE_WORDS_PER_CASCADE; word++) {
+                helper.assertTrue(filled.coarseMaskWord(word) == written.coarseMaskWord(word),
+                        "the coarse masks differ in round " + round);
+            }
+            for (int word = 0; word < filled.dirtyWordCount(); word++) {
+                helper.assertTrue(filled.dirtyWord(word) == written.dirtyWord(word),
+                        "the dirty bricks differ in round " + round);
+            }
+        }
         helper.succeed();
     }
 

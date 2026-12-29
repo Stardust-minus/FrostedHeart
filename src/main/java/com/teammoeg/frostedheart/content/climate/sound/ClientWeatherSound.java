@@ -27,6 +27,7 @@ import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.material.FogType;
@@ -72,6 +73,10 @@ public final class ClientWeatherSound {
     private static double lastEyeX;
     private static double lastEyeY;
     private static double lastEyeZ;
+    private static int lastProbeTick;
+    private static double probedEyeX;
+    private static double probedEyeY;
+    private static double probedEyeZ;
     private static boolean hasLastUnderwater;
     private static boolean lastUnderwater;
 
@@ -101,6 +106,12 @@ public final class ClientWeatherSound {
         return output.isFeatureEnabled() && !output.isQuarantined();
     }
 
+    /** Whether Minecraft's own sliders silence the storm, so that neither probing nor synthesis can be heard. */
+    private static boolean isMuted(Minecraft minecraft) {
+        return !(minecraft.options.getSoundSourceVolume(SoundSource.MASTER) > 0.0F)
+                || !(minecraft.options.getSoundSourceVolume(SoundSource.WEATHER) > 0.0F);
+    }
+
     /**
      * Notes a client-side block state change and schedules an immediate acoustic re-probe if it happened
      * near the listener. Called from LightPillarWorldChanges.onBlockChanged.
@@ -124,7 +135,7 @@ public final class ClientWeatherSound {
         }
         Minecraft minecraft = Minecraft.getInstance();
         ClientLevel level = minecraft.level;
-        if (!ownsWindSound(level)) {
+        if (!ownsWindSound(level) || isMuted(minecraft)) {
             if (streamWasActive) {
                 StormOpenAlOutput.INSTANCE.setStreamActive(false);
                 streamWasActive = false;
@@ -195,10 +206,17 @@ public final class ClientWeatherSound {
         float blowingAmount = finiteClamp01(law.blowingAmount());
         boolean coldEnoughToSnow = law.isColdEnoughToSnow();
 
-        long allocBefore = LightPillarSources.allocatedBytes();
-        long startNs = System.nanoTime();
+        double movedX = position.x - probedEyeX;
+        double movedY = position.y - probedEyeY;
+        double movedZ = position.z - probedEyeZ;
+        boolean probeDue = AcousticProbe.isProbeDue(tickCount - lastProbeTick,
+                movedX * movedX + movedY * movedY + movedZ * movedZ, forceImmediate);
 
         AcousticFrame frame = StormOpenAlOutput.INSTANCE.frameBuffer().beginWrite();
+        if (!probeDue) {
+            // The surroundings stay as last probed; the weather and the camera below are this tick's.
+            frame.copyFrom(LAST_PUBLISHED_FRAME);
+        }
         frame.windNorm = windNorm;
         frame.windDirX = windDirX;
         frame.windDirZ = windDirZ;
@@ -219,23 +237,26 @@ public final class ClientWeatherSound {
         frame.underwater = underwater;
         frame.snapGeneration = snapGeneration;
 
-        int eyeBlockX = Mth.floor(position.x);
-        int eyeBlockZ = Mth.floor(position.z);
-        READER.beginProbe(level, eyeBlockX, eyeBlockZ);
-        try {
-            PROBE.probe(READER, position.x, position.y, position.z,
-                    windDirX, windDirZ, tickCount, forceImmediate, frame);
-        } finally {
-            READER.endProbe();
+        if (probeDue) {
+            long allocBefore = LightPillarSources.allocatedBytes();
+            long startNs = System.nanoTime();
+            READER.beginProbe(level, Mth.floor(position.x), Mth.floor(position.z));
+            try {
+                PROBE.probe(READER, position.x, position.y, position.z,
+                        windDirX, windDirZ, tickCount, forceImmediate, frame);
+            } finally {
+                READER.endProbe();
+            }
+            lastProbeTick = tickCount;
+            probedEyeX = position.x;
+            probedEyeY = position.y;
+            probedEyeZ = position.z;
+            recordProbeSample(System.nanoTime() - startNs, Math.max(0L, LightPillarSources.allocatedBytes() - allocBefore));
         }
 
         frame.sanitize();
         LAST_PUBLISHED_FRAME.copyFrom(frame);
         StormOpenAlOutput.INSTANCE.frameBuffer().publish();
-
-        long elapsedNs = System.nanoTime() - startNs;
-        long allocDelta = LightPillarSources.allocatedBytes() - allocBefore;
-        recordProbeSample(elapsedNs, Math.max(0L, allocDelta));
 
         tickCount++;
         hasPublishedFrame = true;
@@ -277,6 +298,7 @@ public final class ClientWeatherSound {
         activeLevel = null;
         hasPublishedFrame = false;
         tickCount = 0;
+        lastProbeTick = 0;
         pendingBlockChange = false;
         hasLastEye = false;
         hasLastUnderwater = false;

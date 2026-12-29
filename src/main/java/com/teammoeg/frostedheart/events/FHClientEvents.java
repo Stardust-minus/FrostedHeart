@@ -89,10 +89,12 @@ import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.client.event.CustomizeGuiOverlayEvent;
 import net.minecraftforge.client.event.MovementInputUpdateEvent;
 import net.minecraftforge.client.event.RecipesUpdatedEvent;
+import net.minecraftforge.client.event.RenderGuiEvent;
 import net.minecraftforge.client.event.RenderGuiOverlayEvent;
 import net.minecraftforge.client.event.RenderLevelStageEvent;
 import net.minecraftforge.client.event.RenderPlayerEvent;
 import net.minecraftforge.client.event.ScreenEvent;
+import net.minecraftforge.client.gui.overlay.NamedGuiOverlay;
 import net.minecraftforge.client.gui.overlay.VanillaGuiOverlay;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.TickEvent.ClientTickEvent;
@@ -255,8 +257,26 @@ public class FHClientEvents {
         event.setPosY(event.getPosY() - (int) Math.round(FrostedHud.chatLift() * scale));
     }
 
+    /** The HUD state is worked out again for the first HUD overlay of each frame. */
+    private static boolean hudSetupDue = true;
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void beginHudFrame(RenderGuiEvent.Pre event) {
+        hudSetupDue = true;
+    }
+
+    /** Whether {@link #renderCustomHUD} draws something in place of, or together with, this overlay. */
+    private static boolean isCustomHudOverlay(NamedGuiOverlay overlay) {
+        return overlay == VanillaGuiOverlay.VIGNETTE.type() || overlay == VanillaGuiOverlay.HOTBAR.type()
+                || overlay == VanillaGuiOverlay.EXPERIENCE_BAR.type() || overlay == VanillaGuiOverlay.PLAYER_HEALTH.type()
+                || overlay == VanillaGuiOverlay.FOOD_LEVEL.type() || overlay == VanillaGuiOverlay.ARMOR_LEVEL.type()
+                || overlay == VanillaGuiOverlay.MOUNT_HEALTH.type() || overlay == VanillaGuiOverlay.JUMP_BAR.type();
+    }
+
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void renderCustomHUD(RenderGuiOverlayEvent.Pre event) {
+        // This event comes once per registered overlay, which is several dozen times per frame in the modpack.
+        if (!isCustomHudOverlay(event.getOverlay())) return;
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer clientPlayer = mc.player;
         Player renderViewPlayer = FrostedHud.getRenderViewPlayer();
@@ -270,7 +290,10 @@ public class FHClientEvents {
         int anchorY = event.getWindow().getGuiScaledHeight();
         float partialTicks = event.getPartialTick();
 
-        FrostedHud.renderSetup(clientPlayer, renderViewPlayer);
+        if (hudSetupDue) {
+            hudSetupDue = false;
+            FrostedHud.renderSetup(clientPlayer, renderViewPlayer);
+        }
         if (FHConfig.CLIENT.enableUI.get()) {
             if (event.getOverlay() == VanillaGuiOverlay.VIGNETTE.type()) {
                 if (FrostedHud.renderFrozenOverlay)

@@ -578,6 +578,66 @@ public final class SnowFieldGameTests {
         helper.succeed();
     }
 
+    /**
+     * After a move, exactly the cells and columns that were outside the cube before are unread, and exactly their
+     * bricks are dirty.
+     */
+    @GameTest(template = "phase0a_empty", timeoutTicks = 200)
+    public static void movesMarkWhatEnteredUnread(GameTestHelper helper) {
+        Random random = new Random(20261229L);
+        SnowField field = defaultField(new SnowFaces(SnowFaces.DEFAULT_LEAF_POROSITY));
+        int size = field.size();
+        int eyeX = -3;
+        int eyeY = 64;
+        int eyeZ = 7;
+        for (int round = 0; round < 40; round++) {
+            field.fill(eyeX, eyeY, eyeZ);
+            for (int localX = 0; localX < size; localX++) {
+                for (int localZ = 0; localZ < size; localZ++) {
+                    field.setColumnHeight(field.originX() + localX, field.originZ() + localZ, 0);
+                    for (int localY = 0; localY < size; localY++) {
+                        field.setCell(field.originX() + localX, field.originY() + localY, field.originZ() + localZ,
+                                SnowFaces.EMPTY_MASK_SET);
+                    }
+                }
+            }
+            drain(helper, field);
+            field.clearDirtyBricks();
+            int oldX = field.originX();
+            int oldY = field.originY();
+            int oldZ = field.originZ();
+            int reach = round < 20 ? 2 : SnowField.FILL_JUMP;
+            eyeX += random.nextInt(2 * reach + 1) - reach;
+            eyeY += random.nextInt(2 * reach + 1) - reach;
+            eyeZ += random.nextInt(2 * reach + 1) - reach;
+            helper.assertFalse(field.moveTo(eyeX, eyeY, eyeZ), "The move of round " + round + " refilled the field");
+            boolean[] expectedDirty = new boolean[field.brickCount()];
+            for (int localX = 0; localX < size; localX++) {
+                for (int localZ = 0; localZ < size; localZ++) {
+                    int x = field.originX() + localX;
+                    int z = field.originZ() + localZ;
+                    boolean columnEntered = x < oldX || x >= oldX + size || z < oldZ || z >= oldZ + size;
+                    helper.assertTrue((field.columnHeightAt(x, z) == SnowField.UNKNOWN_HEIGHT) == columnEntered,
+                            "The height of column " + x + " " + z + " is wrong after the move of round " + round);
+                    for (int localY = 0; localY < size; localY++) {
+                        int y = field.originY() + localY;
+                        boolean entered = columnEntered || y < oldY || y >= oldY + size;
+                        boolean unread = field.distanceAt(x, y, z) == SnowField.UNREAD
+                                && field.maskSetAt(x, y, z) == SnowFaces.FULL_MASK_SET;
+                        helper.assertTrue(unread == entered, "Cell " + x + " " + y + " " + z + " is "
+                                + (unread ? "unread" : "read") + " after the move of round " + round);
+                        expectedDirty[field.brickIndexOf(x, y, z)] |= entered;
+                    }
+                }
+            }
+            for (int brick = 0; brick < expectedDirty.length; brick++) {
+                helper.assertTrue(field.isBrickDirty(brick) == expectedDirty[brick], "Brick " + brick + " is "
+                        + (expectedDirty[brick] ? "clean" : "dirty") + " after the move of round " + round);
+            }
+        }
+        helper.succeed();
+    }
+
     @GameTest(template = "phase0a_empty", timeoutTicks = 100)
     public static void editsMarkTheirBricksDirty(GameTestHelper helper) {
         SnowFaces faces = new SnowFaces(SnowFaces.DEFAULT_LEAF_POROSITY);
