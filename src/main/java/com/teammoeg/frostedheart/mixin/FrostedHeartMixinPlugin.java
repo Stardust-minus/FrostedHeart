@@ -20,6 +20,7 @@
 package com.teammoeg.frostedheart.mixin;
 
 import com.lowdragmc.lowdraglib.core.mixins.MixinPluginShared;
+import net.minecraftforge.fml.loading.FMLLoader;
 import org.objectweb.asm.tree.ClassNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
@@ -50,7 +51,18 @@ public class FrostedHeartMixinPlugin implements IMixinConfigPlugin, MixinPluginS
         if (mixinClassName.contains("com.teammoeg.frostedheart.mixin.client.curios")) {
             return classPresent("top.theillusivec4.curios.common.network.server.sync.SPacketSyncStack");
         }
+        if (mixinClassName.contains("com.teammoeg.frostedheart.mixin.client.jeresources")) {
+            return modLoading("jeresources");
+        }
+        // Both mods replace the same neighbour lookup themselves.
+        if (mixinClassName.endsWith("_StateGrid")) {
+            return !modLoading("ferritecore") && !modLoading("modernfix");
+        }
         return true;
+    }
+
+    private static boolean modLoading(String id) {
+        return FMLLoader.getLoadingModList().getModFileById(id) != null;
     }
 
     private static boolean classPresent(String name) {

@@ -42,6 +42,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
@@ -65,6 +66,8 @@ public class EffectCrafting extends Effect {
                     ),
                     Effect.BASE_CODEC.forGetter(Effect::getBaseData))
             .apply(t, EffectCrafting::new));
+    /** Set while {@link #shareRecipeScan} runs. */
+    private static final ThreadLocal<RecipeScan> SCAN = new ThreadLocal<>();
     List<ResourceLocation> unlocks = new ArrayList<>();
     Ingredient ingredient = null;
 
@@ -169,9 +172,31 @@ public class EffectCrafting extends Effect {
         ResearchHooks.getLockList(ResearchHooks.RECIPE_UNLOCK_LIST).addAll(unlocks.stream().map(rm::byKey).filter(t->t.isPresent()).map(t->t.get()).collect(Collectors.toList()));
     }
 
+    /**
+     * Lets all crafting effects which are initialized by {@code indexing} find their
+     * recipes with one shared pass over the recipe manager, instead of one pass each.
+     */
+    public static void shareRecipeScan(Runnable indexing) {
+        SCAN.set(new RecipeScan());
+        try {
+            indexing.run();
+        } finally {
+            SCAN.remove();
+        }
+    }
+
+    /** Recipes whose result the ingredient may accept. */
+    private Collection<Recipe<?>> candidates() {
+        RecipeScan scan = SCAN.get();
+        if (scan == null)
+            return CDistHelper.getRecipeManager().getRecipes();
+        // Plain ingredients accept exactly the items they list; others decide per stack.
+        return ingredient.isVanilla() && !ingredient.isEmpty() ? scan.producing(ingredient.getItems()) : scan.all();
+    }
+
     private void initItem() {
         unlocks.clear();
-        for (Recipe<?> r : CDistHelper.getRecipeManager().getRecipes()) {
+        for (Recipe<?> r : candidates()) {
             ItemStack result = r.getResultItem(CDistHelper.getAccess());
             if (result == null) {
                 LogUtils.getLogger().debug("Error null recipe " + r);
@@ -182,6 +207,36 @@ public class EffectCrafting extends Effect {
         }
     }
 
+
+    /** The recipes of one catalogue indexing run, grouped by result item on first use. */
+    private static final class RecipeScan {
+        private Collection<Recipe<?>> all;
+        private Map<Item, List<Recipe<?>>> byResult;
+
+        Collection<Recipe<?>> all() {
+            if (all == null)
+                all = CDistHelper.getRecipeManager().getRecipes();
+            return all;
+        }
+
+        Collection<Recipe<?>> producing(ItemStack[] results) {
+            if (byResult == null) {
+                byResult = new HashMap<>();
+                for (Recipe<?> recipe : all()) {
+                    ItemStack result = recipe.getResultItem(CDistHelper.getAccess());
+                    if (result != null)
+                        byResult.computeIfAbsent(result.getItem(), item -> new ArrayList<>()).add(recipe);
+                }
+            }
+            Set<Item> items = new LinkedHashSet<>();
+            for (ItemStack result : results)
+                items.add(result.getItem());
+            List<Recipe<?>> recipes = new ArrayList<>();
+            for (Item item : items)
+                recipes.addAll(byResult.getOrDefault(item, List.of()));
+            return recipes;
+        }
+    }
 
     @OnlyIn(Dist.CLIENT)
     @Override

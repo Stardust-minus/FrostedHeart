@@ -28,6 +28,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
+import net.minecraft.server.level.TicketType;
+import net.minecraft.util.Unit;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.levelgen.Heightmap.Types;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.storage.ServerLevelData;
@@ -39,6 +43,14 @@ import net.minecraft.world.level.storage.ServerLevelData;
 public class MinecraftServerMixin_GenerateSpacecraft {
     @Inject(at = @At("TAIL"), method = "setInitialSpawn")
     private static void spacecraftGenerate(ServerLevel serverWorld, ServerLevelData info, boolean pGenerateBonusChest, boolean pDebug, CallbackInfo ci) {
+        // Everything below waits for one chunk at a time, up to 17 chunks away from the spawn point.
+        // prepareLevels requests the spawn area with this same ticket right afterwards, so request it now
+        // and let the chunks generate side by side. The spawn point keeps its column, which keeps the ticket
+        // on one chunk: prepareLevels counts the chunks which start ticking and expects exactly this square.
+        ChunkPos spawnChunk = new ChunkPos(SectionPos.blockToSectionCoord(info.getXSpawn()),
+                SectionPos.blockToSectionCoord(info.getZSpawn()));
+        serverWorld.getChunkSource().chunkMap.progressListener.updateSpawnPos(spawnChunk);
+        serverWorld.getChunkSource().addRegionTicket(TicketType.START, spawnChunk, 11, Unit.INSTANCE);
         int y = 256, h;
         // store these as temporary variables to reduce procedural calls in loop
         int seaLevel = serverWorld.getSeaLevel();

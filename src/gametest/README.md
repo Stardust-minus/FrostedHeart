@@ -101,3 +101,7 @@ capacity eviction, invalidation, failure and rollback. Two real-level cases exer
 玩家报告过的问题用命名空间 `frostedheart_reported_issues` 复查，每个用例的注释写明 TheWinterRescue 的 issue 编号：
 `./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedheart_reported_issues -PgameTestDirectory=build/reported-issues-gametest`。
 覆盖可可豆受冻后的朝向、Tetra 暴击后原木仍可继续砍，以及专用服务端右键村民打开交易菜单。暴击分别发生在挥斧开始、挥斧结束和一击即碎时，三种都用镶绿宝石的 Tetra 斧走真实的挖掘流程。TreeChop 不在 GameTest 运行环境中，用例以监听器代替：取消破坏并留下原木，同一刻的第二次破坏不取消，对应 `preventChopRecursion`。
+
+方块状态共享数据验证使用命名空间 `frostedheart_block_state_data`，入口：
+`./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedheart_block_state_data -PgameTestDirectory=build/block-state-gametest`。
+覆盖全部已注册方块和流体的逐属性相邻状态、非法属性与取值、每个状态 18 项朝向支撑与逐项重算一致，以及点对点终端的形状复用。
