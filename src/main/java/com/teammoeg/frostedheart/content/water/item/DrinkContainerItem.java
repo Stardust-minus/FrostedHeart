@@ -158,7 +158,8 @@ public class DrinkContainerItem extends ItemFluidContainer {
 			ItemStack using=itemStack.split(1);
 			IFluidHandlerItem handler = using.getCapability(ForgeCapabilities.FLUID_HANDLER_ITEM).orElse(null);
 			handler.drain(250, IFluidHandler.FluidAction.EXECUTE);
-			CUtils.giveItem(player, using);
+			// Single-use containers turn into another item once emptied.
+			CUtils.giveItem(player, handler.getContainer());
 			
 			return itemStack;
         }

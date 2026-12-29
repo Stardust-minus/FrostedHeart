@@ -73,7 +73,7 @@ public class DeathInventoryData implements NBTSerializable {
             	ItemStack itemstack=othis.items.get(i+9);
             	if (!itemstack.isEmpty()) {
                     if (itemstack.is(FHTags.Items.IMPORTANT_ITEM.tag)) {
-                        inv.set(i+9, itemstack);
+                        invex.set(i, itemstack);
                         othis.setItem(i+9, ItemStack.EMPTY);
                     }
                 }

@@ -99,9 +99,9 @@ public class FuelingRecipe extends CustomRecipe {
                     if (!buffstack.isEmpty()) return ItemStack.EMPTY;
                     buffstack = itemstack;
                 } else {
-                    if (!armoritem.isEmpty()) return ItemStack.EMPTY;
-                    if (itemstack.getItem() instanceof CoalHandStove)
-                        armoritem = itemstack;
+                    // Anything else in the grid would be consumed without a use.
+                    if (!armoritem.isEmpty() || !(itemstack.getItem() instanceof CoalHandStove)) return ItemStack.EMPTY;
+                    armoritem = itemstack;
                 }
             }
         }
@@ -143,10 +143,9 @@ public class FuelingRecipe extends CustomRecipe {
                     return false;
                 hasItem = true;
             } else {
-                if (hasArmor)
+                if (hasArmor || !(itemstack.getItem() instanceof CoalHandStove))
                     return false;
-                if (itemstack.getItem() instanceof CoalHandStove)
-                    hasArmor = true;
+                hasArmor = true;
             }
         }
         return hasArmor && hasItem;

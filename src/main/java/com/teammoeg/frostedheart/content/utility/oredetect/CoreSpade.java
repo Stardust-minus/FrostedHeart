@@ -63,6 +63,10 @@ public class CoreSpade extends FHLeveledTool {
             int y = blockpos.getY();
             int z = blockpos.getZ();
 
+            // The stack is empty once its last use breaks it.
+            final float corr = getCorrectness(is);
+            final int hrange = getHorizonalRange(is);
+            int vrange = getVerticalRange(is);
             is.hurtAndBreak(1, player, (player2) -> player2.broadcastBreakEvent(h));
             if (!world.isClientSide) {
                 Random rnd = new Random(BlockPos.asLong(x, y, z) ^ 0x9a6dc5270b92313dL);// randomize
@@ -70,7 +74,6 @@ public class CoreSpade extends FHLeveledTool {
                 // things rather than hacking in this.
                 
                 Predicate<Holder<Biome>> tagdet;
-                float corr = getCorrectness(is);
                 if (rnd.nextInt((int) (20 * corr)) != 0) {
                     tagdet = ts -> FHTags.Biomes.IS_CAVE.matches(ts)||FHTags.Biomes.IS_ORE_VEIN.matches(ts);
                 } else
@@ -78,9 +81,7 @@ public class CoreSpade extends FHLeveledTool {
                 BlockPos.MutableBlockPos mutable = new BlockPos.MutableBlockPos(x, y, z);
                 Holder<Biome> ore;
                 HashMap<Holder<Biome>, Integer> founded = new HashMap<>();
-                final int hrange = getHorizonalRange(is);
-                int vrange = getVerticalRange(is);
-                vrange = Math.min(y, (rnd.nextInt(vrange) + vrange) / 2);
+                vrange = Math.min(y - world.getMinBuildHeight(), (rnd.nextInt(vrange) + vrange) / 2);
                 //RegistryLookup<Biome> biomeRegistry=world.registryAccess().lookup(ForgeRegistries.Keys.BIOMES).get();
 
                 for (int y2 = QuartPos.fromBlock(y-vrange); y2 < QuartPos.fromBlock(y); y2++)

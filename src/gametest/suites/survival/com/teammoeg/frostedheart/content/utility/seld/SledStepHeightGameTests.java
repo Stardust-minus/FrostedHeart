@@ -19,9 +19,12 @@
 
 package com.teammoeg.frostedheart.content.utility.seld;
 
+import com.teammoeg.frostedheart.FHNetwork;
+import com.teammoeg.frostedheart.content.TestPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.protocol.game.ServerboundCustomPayloadPacket;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.SnowLayerBlock;
@@ -29,6 +32,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
+import net.minecraftforge.network.NetworkDirection;
 
 /** A sled climbs one block with snow on top, but fences still stop it. */
 @GameTestHolder("frostedheart_sled")
@@ -49,6 +53,24 @@ public final class SledStepHeightGameTests {
         Vec3 moved = drive(helper, Blocks.OAK_FENCE.defaultBlockState(), Blocks.AIR.defaultBlockState());
         // The front reaches the fence posts, which stand 0.375 into their block, after 2.1875 blocks.
         helper.assertTrue(moved.x < 2.2 && moved.y < 1.0E-4, "the sled climbed a fence: " + moved);
+        helper.succeed();
+    }
+
+    /** Other clients draw the snow trail from the movement the driver reports, on all three axes. */
+    @GameTest(template = "phase0a_empty", timeoutTicks = 40)
+    public static void driverMovementReachesTheServerUnchanged(GameTestHelper helper) {
+        var level = helper.getLevel();
+        try (TestPlayer driver = new TestPlayer(helper, new BlockPos(2, 3, 2))) {
+            SledEntity sled = new SledEntity(level, driver.player.getX(), driver.player.getY(), driver.player.getZ());
+            level.addFreshEntity(sled);
+            driver.player.startRiding(sled, true);
+            Vec3 movement = new Vec3(0.25, -0.5, 0.75);
+            var packet = (ServerboundCustomPayloadPacket) FHNetwork.INSTANCE.get()
+                    .toVanillaPacket(new FHServerBoundUpdateSledState(movement), NetworkDirection.PLAY_TO_SERVER);
+            driver.player.connection.handleCustomPayload(packet);
+            helper.assertTrue(sled.getSyncedMovement().equals(movement), "the server stored " + sled.getSyncedMovement());
+            sled.discard();
+        }
         helper.succeed();
     }
 

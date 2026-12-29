@@ -119,7 +119,8 @@ public class WaterLevelCapability implements NBTSerializable {
             waterSaturationLevel -= reduce;
         } else {
             if (waterLevel - (reduce - waterSaturationLevel) >= 0) {
-                waterLevel -= reduce;
+                // The part covered by saturation is charged as well, so the level may not pay all of it.
+                waterLevel = Math.max(0, waterLevel - reduce);
                 waterSaturationLevel = 0;
             } else {
                 waterLevel = 0;
@@ -201,7 +202,7 @@ public class WaterLevelCapability implements NBTSerializable {
         MobEffectInstance movementSlowDownEffect = player.getEffect(MobEffects.MOVEMENT_SLOWDOWN);
         if (Amp > -1 && (weaknessEffect == null || weaknessEffect.getDuration() <= 100))
             player.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 400, Amp + wlevel, false, false));
-        if (Amp > -1 && movementSlowDownEffect == null || movementSlowDownEffect.getDuration() <= 100)
+        if (Amp > -1 && (movementSlowDownEffect == null || movementSlowDownEffect.getDuration() <= 100))
             player.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 400, Amp + slevel, false, false));
 
     }

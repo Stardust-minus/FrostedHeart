@@ -112,7 +112,7 @@ public class GunpowderBarrelBlockEntity extends CBlockEntity implements CTickabl
         nbt.putInt(GunpowderBarrelBlock.FORTUNE, this.fortuneLevel);
         nbt.putBoolean(GunpowderBarrelBlock.WILL_FALL, this.willFall);
         nbt.putBoolean(GunpowderBarrelBlock.SAFE_EXPLODE, !this.destroyBlock);
-        nbt.putInt("litTIme", this.litTime);
+        nbt.putInt("litTime", this.litTime);
         nbt.putBoolean("lit", this.lit);
         if (ownerUUID != null) {
             nbt.putUUID("owner", ownerUUID);

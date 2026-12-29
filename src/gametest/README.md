@@ -79,3 +79,7 @@ capacity eviction, invalidation, failure and rollback. Two real-level cases exer
 覆盖生长增产记账、成熟后施肥、预览、NBT 恢复、重置清理、多层根部及 Create 公共破坏掉落路径。行为与验证边界见[作物肥料](../../docs/climate/crop-fertilization.md)。
 
 独立栽培橡树原型验证使用 `frostedheart_cultivated_oak` 命名空间；配置、试用方式和验证范围见[栽培橡树](../../docs/climate/cultivated-oak.md)。
+
+口渴结算使用 `frostedheart_water_tick`：用真实玩家逐 tick 推进，与 `fixtures/water-two-phase-baseline.json` 对比水分、血量、饱食度和效果。该基线由两个阶段都执行的旧代码录制，改动口渴数值时需要同步更新。
+玩家物品使用 `frostedheart_player_items`：合成格无关物品、火药桶掉落与引信、死亡保留、勘探工具、水分同步。
+`./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedheart_water_tick,frostedheart_player_items -PgameTestDirectory=build/player-gametest`。

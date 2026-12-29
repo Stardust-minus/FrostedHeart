@@ -124,15 +124,14 @@ public class ModifyDamageRecipe extends ShapelessRecipe {
                     return false;
                 hasItem = true;
             } else {
-                if (hasArmor)
+                // Anything else in the grid would be consumed without a use.
+                if (hasArmor || !tool.test(itemstack))
                     return false;
-                if (tool.test(itemstack)) {
-                    int newdmg = itemstack.getDamageValue() - modify;
-                    if (newdmg < 0 || newdmg > itemstack.getMaxDamage())
-                        return false;
+                int newdmg = itemstack.getDamageValue() - modify;
+                if (newdmg < 0 || newdmg > itemstack.getMaxDamage())
+                    return false;
 
-                    hasArmor = true;
-                }
+                hasArmor = true;
             }
         }
         return hasArmor && hasItem;
