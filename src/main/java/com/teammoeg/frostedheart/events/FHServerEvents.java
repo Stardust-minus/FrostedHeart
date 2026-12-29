@@ -24,8 +24,12 @@ import com.teammoeg.chorda.events.ServerLevelDataSaveEvent;
 import com.teammoeg.frostedheart.FHMain;
 import com.teammoeg.frostedheart.clusterserver.AuthConfig;
 import com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.MinecraftThermalInput;
+import com.teammoeg.frostedheart.mixin.forge.FakePlayerFactoryAccessor;
+import com.teammoeg.frostedheart.mixin.minecraft.accessors.PlayerListAccessor;
 import com.teammoeg.frostedheart.restarter.TssapProtocolHandler;
 
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.PlayerAdvancements;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.event.server.ServerAboutToStartEvent;
 import net.minecraftforge.event.server.ServerStartedEvent;
@@ -93,5 +97,21 @@ public class FHServerEvents {
 	@SubscribeEvent
 	public static void serverStopped(final ServerStoppedEvent event) {
 		// Chorda closes persistence and clears the manager after draining frozen work.
+		releaseFakePlayers(event.getServer());
+	}
+
+	/**
+	 * Drops the static references that fake players leave behind, which otherwise keep the whole stopped server
+	 * in memory each time a single-player world is closed.
+	 * <p>
+	 * Forge clears its fake players only when their own level unloads, and never does so for the simulated levels
+	 * Supplementaries creates. Fake players also never log out, so their advancements stay in the vanilla criteria.
+	 */
+	private static void releaseFakePlayers(MinecraftServer server) {
+		// A server that failed to start, for example because its port was taken, has no player list.
+		if (server.getPlayerList() instanceof PlayerListAccessor players) {
+			players.getAdvancements().values().forEach(PlayerAdvancements::stopListening);
+		}
+		FakePlayerFactoryAccessor.getFakePlayers().clear();
 	}
 }
