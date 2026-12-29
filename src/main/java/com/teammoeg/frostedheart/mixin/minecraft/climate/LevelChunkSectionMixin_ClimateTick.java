@@ -19,8 +19,9 @@
 
 package com.teammoeg.frostedheart.mixin.minecraft.climate;
 
-import com.teammoeg.frostedheart.content.climate.ClimateTickCache;
+import com.teammoeg.frostedheart.content.climate.ClimateTickBlocks;
 import com.teammoeg.frostedheart.content.climate.ClimateTickFlags;
+import com.teammoeg.frostedheart.content.climate.ClimateTickSection;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import org.spongepowered.asm.mixin.Mixin;
@@ -30,11 +31,13 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** Keeps the cached climate tick flags of a section in step with its blocks. */
+/** Keeps the cached climate tick flags and block index of a section in step with its blocks. */
 @Mixin(LevelChunkSection.class)
-public abstract class LevelChunkSectionMixin_ClimateTick implements ClimateTickCache {
+public abstract class LevelChunkSectionMixin_ClimateTick implements ClimateTickSection {
     @Unique
     private int frostedheart$climateTickFlags;
+    @Unique
+    private ClimateTickBlocks frostedheart$climateTickBlocks;
 
     @Override
     public int frostedheart$getClimateTickFlags() {
@@ -46,16 +49,26 @@ public abstract class LevelChunkSectionMixin_ClimateTick implements ClimateTickC
         frostedheart$climateTickFlags = packedFlags;
     }
 
+    @Override
+    public ClimateTickBlocks frostedheart$getClimateTickBlocks() {
+        return frostedheart$climateTickBlocks;
+    }
+
+    @Override
+    public void frostedheart$setClimateTickBlocks(ClimateTickBlocks blocks) {
+        frostedheart$climateTickBlocks = blocks;
+    }
+
     @Inject(
             method = "setBlockState(IIILnet/minecraft/world/level/block/state/BlockState;Z)Lnet/minecraft/world/level/block/state/BlockState;",
             at = @At("RETURN")
     )
-    private void frostedheart$includeClimateTickFlags(
+    private void frostedheart$followClimateTickBlocks(
             int x, int y, int z, BlockState newState, boolean useLocks,
             CallbackInfoReturnable<BlockState> callback) {
         // World generation fills sections on worker threads before anything is cached.
         if (frostedheart$climateTickFlags != 0) {
-            frostedheart$climateTickFlags = ClimateTickFlags.include(frostedheart$climateTickFlags, newState);
+            ClimateTickFlags.blockChanged(this, x | z << 4 | y << 8, newState);
         }
     }
 

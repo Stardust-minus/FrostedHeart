@@ -12,6 +12,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.biome.Biome;
@@ -50,7 +51,7 @@ public final class ClimateBlockUpdates {
         }
         level.getProfiler().popPush("tickBlocks");
         if (randomTickSpeed > 0) {
-            tickSections(level, chunk, randomTickSpeed, snowing);
+            tickSections(level, chunk, randomTickSpeed, snowing, context);
         }
         level.getProfiler().pop();
         updateWeatherSnow(level, chunk, randomTickSpeed, context);
@@ -98,35 +99,40 @@ public final class ClimateBlockUpdates {
         }
     }
 
-    private static void tickSections(ServerLevel level, LevelChunk chunk, int randomTickSpeed, boolean snowing) {
+    private static void tickSections(
+            ServerLevel level, LevelChunk chunk, int randomTickSpeed, boolean snowing, ClimatePassContext context) {
         LevelChunkSection[] sections = chunk.getSections();
         for (int index = 0; index < sections.length; index++) {
             LevelChunkSection section = sections[index];
             if (section.hasOnlyAir()) {
                 continue;
             }
-            if (section.isRandomlyTicking() || (ClimateTickFlags.of(section) & ClimateTickFlags.SECTION_ELIGIBLE) != 0) {
+            int flags = ClimateTickFlags.of(section);
+            if (section.isRandomlyTicking() || (flags & ClimateTickFlags.SECTION_ELIGIBLE) != 0) {
+                if (context.sectionIndexesLeft > 0 && !ClimateTickFlags.isIndexed(section)) {
+                    context.sectionIndexesLeft--;
+                    ClimateTickFlags.index(section);
+                }
                 int minY = SectionPos.sectionToBlockCoord(chunk.getSectionYFromSectionIndex(index));
-                tickSection(level, chunk, section, minY, randomTickSpeed, snowing);
+                tickSection(level, chunk, section, minY, randomTickSpeed, snowing, context.random);
             }
         }
     }
 
-    private static void tickSection(
-            ServerLevel level, LevelChunk chunk, LevelChunkSection section, int minY, int randomTickSpeed, boolean snowing) {
-        int minX = chunk.getPos().getMinBlockX();
-        int minZ = chunk.getPos().getMinBlockZ();
+    private static void tickSection(ServerLevel level, LevelChunk chunk, LevelChunkSection section, int minY,
+            int randomTickSpeed, boolean snowing, RandomSource random) {
         for (int sample = 0; sample < randomTickSpeed; sample++) {
-            BlockPos picked = level.getBlockRandomPos(minX, minY, minZ, 15);
-            int x = picked.getX();
-            int y = picked.getY();
-            int z = picked.getZ();
-            BlockState state = section.getBlockState(x - minX, y - minY, z - minZ);
-            int flags = ClimateTickFlags.of(state);
-            if (flags != 0) {
-                // A separate position keeps the picked one local, so samples without a rule do not allocate.
-                tickState(level, chunk, new BlockPos(x, y, z), state, flags, snowing);
+            int cell = ClimateTickFlags.pick(section, random);
+            if (cell < 0) {
+                continue;
             }
+            int localX = cell & 15;
+            int localY = cell >>> 8;
+            int localZ = cell >>> 4 & 15;
+            BlockState state = section.getBlockState(localX, localY, localZ);
+            BlockPos position = new BlockPos(
+                    chunk.getPos().getMinBlockX() + localX, minY + localY, chunk.getPos().getMinBlockZ() + localZ);
+            tickState(level, chunk, position, state, ClimateTickFlags.of(state), snowing);
         }
     }
 

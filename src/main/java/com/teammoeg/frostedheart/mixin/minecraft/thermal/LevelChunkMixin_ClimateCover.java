@@ -25,6 +25,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import com.teammoeg.frostedheart.content.climate.BrickBiomeCells;
 import com.teammoeg.frostedheart.content.climate.ClimateCover;
 import com.teammoeg.frostedheart.content.climate.ClimateCoverChunk;
 import com.teammoeg.frostedheart.content.climate.ClimateCoverColumns;
@@ -35,17 +36,26 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 
-/** Keeps the lazily built climate cover of a chunk in step with opacity changes in its columns. */
+/** Holds the natural temperature caches of a chunk, and keeps its climate cover in step with opacity changes. */
 @Mixin(LevelChunk.class)
 public abstract class LevelChunkMixin_ClimateCover implements ClimateCoverChunk {
     @Unique
     private ClimateCoverColumns frostedheart$climateCover;
+    @Unique
+    private BrickBiomeCells frostedheart$brickBiomes;
 
     @Override
     public ClimateCoverColumns frostedheart$getClimateCover() {
         ClimateCoverColumns cover = frostedheart$climateCover;
         if (cover == null) frostedheart$climateCover = cover = new ClimateCoverColumns();
         return cover;
+    }
+
+    @Override
+    public BrickBiomeCells frostedheart$getBrickBiomes() {
+        BrickBiomeCells biomes = frostedheart$brickBiomes;
+        if (biomes == null) frostedheart$brickBiomes = biomes = new BrickBiomeCells();
+        return biomes;
     }
 
     @Inject(method = "setBlockState", at = @At("RETURN"))

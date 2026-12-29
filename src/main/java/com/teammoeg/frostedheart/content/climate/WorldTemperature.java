@@ -40,6 +40,7 @@ import com.teammoeg.frostedheart.infrastructure.config.FHConfig;
 
 import it.unimi.dsi.fastutil.objects.Object2FloatOpenHashMap;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BlockTags;
@@ -53,6 +54,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.SaplingBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkGenerator;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.FlatLevelSource;
 import net.minecraft.world.level.levelgen.Heightmap;
 
@@ -253,7 +255,10 @@ public class WorldTemperature {
      * Similarly for bushes etc.
      */
     public static float biome(LevelReader w, BlockPos pos) {
-        Biome b = w.getBiome(pos).get();
+        return biome(w, w.getBiome(pos).get());
+    }
+
+    private static float biome(LevelReader w, Biome b) {
         float cached = biomeCache.getOrDefault(b, Float.NaN);
         if (!Float.isNaN(cached)) {
             return cached;
@@ -458,6 +463,15 @@ public class WorldTemperature {
 
     /** The field, thermometer and infrared all use the biome at the center of this 4-block Brick. */
     public static float naturalBiome(LevelReader world, BlockPos pos) {
+        if (world instanceof ServerLevel level) {
+            // Null on any other thread.
+            LevelChunk chunk = level.getChunkSource().getChunkNow(
+                    SectionPos.blockToSectionCoord(pos.getX()), SectionPos.blockToSectionCoord(pos.getZ()));
+            if (chunk != null) {
+                return biome(level, ((ClimateCoverChunk) chunk).frostedheart$getBrickBiomes()
+                        .at(level, chunk, pos.getX() >> 2, pos.getY() >> 2, pos.getZ() >> 2).get());
+            }
+        }
         return biome(world, NATURAL_BIOME_POS.get().set((pos.getX() & ~3) + 2,
                 (pos.getY() & ~3) + 2, (pos.getZ() & ~3) + 2));
     }

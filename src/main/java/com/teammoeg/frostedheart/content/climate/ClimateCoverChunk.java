@@ -20,10 +20,12 @@
 package com.teammoeg.frostedheart.content.climate;
 
 /**
- * 服务端区块上挂载的气候覆盖层缓存。
+ * 服务端区块上挂载的自然温度缓存：气候覆盖层和 Brick 中心的群系格。
  * <p>
- * Climate cover cache mixed into full chunks.
+ * Natural temperature caches mixed into full chunks: climate cover and the biome cells of brick centers.
  */
 public interface ClimateCoverChunk {
     ClimateCoverColumns frostedheart$getClimateCover();
+
+    BrickBiomeCells frostedheart$getBrickBiomes();
 }
