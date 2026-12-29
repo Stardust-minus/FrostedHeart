@@ -46,7 +46,8 @@ public abstract class SurfaceContextMixin {
     @Unique
     private SurfaceBiome fh$biome;
 
-    @Redirect(method = "updateY", at = @At(value = "INVOKE", remap = false,
+    // ModernFix's perf.worldgen_allocation rewrites updateY and removes this call. It saves the same work, so leave it alone.
+    @Redirect(method = "updateY", require = 0, at = @At(value = "INVOKE", remap = false,
             target = "Lcom/google/common/base/Suppliers;memoize(Lcom/google/common/base/Supplier;)Lcom/google/common/base/Supplier;"))
     private Supplier<Holder<Biome>> fh$reuseSupplier(Supplier<Holder<Biome>> delegate, int stoneDepthAbove, int stoneDepthBelow,
                                                      int waterHeight, int blockX, int blockY, int blockZ) {
