@@ -23,7 +23,7 @@ import net.minecraft.network.Connection;
 import net.minecraft.network.ConnectionProtocol;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.inventory.DataSlot;
+import net.minecraft.world.inventory.ContainerData;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.GameType;
 import net.minecraftforge.event.entity.player.PlayerEvent;
@@ -83,14 +83,14 @@ public final class NutritionLifecycleGameTests {
                             "the deferred request automatically opens after the real respawn event");
                     var menu = (HealthStatMenu) current.containerMenu;
                     helper.assertTrue(menu.stillValid(current) && !menu.stillValid(old), "the menu belongs to the current entity");
-                    helper.assertTrue(((DataSlot) menu.fat).get() == 1500, "the new menu sends 15%, not zero");
+                    helper.assertTrue(((ContainerData) menu.fat).get(0) == 1500, "the new menu sends 15%, not zero");
                     HealthScreenHandler.open(old);
                     helper.assertTrue(current.containerMenu instanceof HealthStatMenu
-                                    && ((DataSlot) ((HealthStatMenu) current.containerMenu).fat).get() == 1500,
+                                    && ((ContainerData) ((HealthStatMenu) current.containerMenu).fat).get(0) == 1500,
                             "an in-flight request carrying the old entity resolves to the current player");
                     observations.add(Map.of("case", "dead-wait-and-deferred-respawn-menu", "rate", rate,
                             "deadFood", old.getFoodData().getFoodLevel(), "nutrition", capability(current).get(),
-                            "menuFatEncoded", ((DataSlot) ((HealthStatMenu) current.containerMenu).fat).get(),
+                            "menuFatEncoded", ((ContainerData) ((HealthStatMenu) current.containerMenu).fat).get(0),
                             "maxHealth", current.getMaxHealth()));
                 }
             }
