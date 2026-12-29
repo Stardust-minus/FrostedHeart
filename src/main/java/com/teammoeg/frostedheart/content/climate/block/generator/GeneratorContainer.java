@@ -41,6 +41,7 @@ import blusunrize.immersiveengineering.api.crafting.IngredientWithSize;
 import blusunrize.immersiveengineering.api.multiblocks.TemplateMultiblock;
 import blusunrize.immersiveengineering.api.multiblocks.blocks.MultiblockRegistration;
 import blusunrize.immersiveengineering.api.multiblocks.blocks.env.IMultiblockContext;
+import blusunrize.immersiveengineering.api.multiblocks.blocks.util.MultiblockOrientation;
 import blusunrize.immersiveengineering.api.utils.DirectionUtils;
 import blusunrize.immersiveengineering.common.blocks.multiblocks.IETemplateMultiblock;
 import blusunrize.immersiveengineering.common.gui.IEContainerMenu.MultiblockMenuContext;
@@ -61,7 +62,6 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Mirror;
-import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate.StructureBlockInfo;
 import net.minecraft.world.phys.AABB;
 import net.minecraftforge.fluids.IFluidTank;
@@ -323,16 +323,24 @@ public abstract class GeneratorContainer<R extends GeneratorState, T extends Gen
 
 		for (ItemStack is : this.getPrice(ctx.getLevel().getRawLevel()))
 			CUtils.giveItem(entityplayer, is.copy());
-		BlockPos negMasterOffset = CMultiblockHelper.getMasterPos(ctx)
-				.subtract(getNextLevelMultiblock().getMasterFromOriginOffset());
-		Rotation rot = DirectionUtils.getRotationBetweenFacings(Direction.NORTH,
-				ctx.getLevel().getOrientation().front());
-		((MultiBlockAccess) getNextLevelMultiblock()).setUUID(ctx.getState().getOwner());
-		((MultiBlockAccess) getNextLevelMultiblock()).callForm(ctx.getLevel().getRawLevel(),
-				ctx.getLevel().toAbsolute(negMasterOffset), rot, Mirror.NONE,
-				ctx.getLevel().getOrientation().front().getOpposite());
+		formNextLevel(ctx);
 	}
 
+	/** Replaces this tower by its next level at the same master position. */
+	void formNextLevel(IMultiblockContext<R> ctx) {
+		IETemplateMultiblock next = getNextLevelMultiblock();
+		Level level = ctx.getLevel().getRawLevel();
+		MultiblockOrientation orientation = ctx.getLevel().getOrientation();
+		BlockPos origin = ctx.getLevel().toAbsolute(
+				CMultiblockHelper.getMasterPos(ctx).subtract(next.getMasterFromOriginOffset()));
+		MultiBlockAccess access = (MultiBlockAccess) next;
+		access.setUUID(ctx.getState().getOwner());
+		// Forming over a standing tower would make its first replaced block take the old tower down,
+		// which also clears the block that has just been placed there.
+		CMultiblockHelper.getMultiblock(ctx).disassemble().disassemble(level, ctx.getLevel().getAbsoluteOrigin(), orientation);
+		access.callForm(level, origin, DirectionUtils.getRotationBetweenFacings(Direction.NORTH, orientation.front()),
+				Mirror.NONE, orientation.front().getOpposite());
+	}
 
 	public void repairStructure(IMultiblockContext<R> ctx, ServerPlayer entityplayer) {
 		if (!getData(ctx).map(t -> t.isBroken).orElse(false))
