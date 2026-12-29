@@ -31,6 +31,7 @@
     "create.MixinValveHandleBlock",
     "drawer.ControllerBlockEntityMixin",
     "forge.C2SModListReplyMixin",
+    "forge.FakePlayerFactoryAccessor",
     "forge.FluidHandlerItemStackMixin",
     "forge.FluidHandlerItemStackSimpleMixin",
     "forge.FMLHandshakeAntiCheatMixin",
@@ -46,6 +47,7 @@
     "minecraft.accessors.HeightmapAccessor",
     "minecraft.accessors.MultiNoiseBiomeSourceAccessor",
     "minecraft.accessors.NewChatGuiAccessor",
+    "minecraft.accessors.PlayerListAccessor",
     "minecraft.agriculture.CropBlockMixin",
     "minecraft.agriculture.BlockFertilizerLootMixin",
     "minecraft.agriculture.CropFertilizerLifecycleMixin",
@@ -114,6 +116,7 @@
     "registrate.RegistrateBlockLootTablesMixin_RemoveExisted",
     "stoneage.ExampleModMixin",
     "supplementaries.LiquidBlockInteractionMixin_HotSpring",
+    "supplementaries.StructureLocatorMixin_AsyncChunks",
     "tetra.MixinToolbeltInventory",
     "tetra.ConfigSchematicMixin_StrataDrill"
   ],
