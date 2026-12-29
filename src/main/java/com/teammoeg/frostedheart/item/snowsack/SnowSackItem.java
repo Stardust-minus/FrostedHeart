@@ -26,6 +26,7 @@ import com.teammoeg.chorda.util.CUtils;
 import com.teammoeg.frostedheart.FHNetwork;
 import com.teammoeg.frostedheart.item.FHBaseItem;
 import com.teammoeg.frostedheart.item.snowsack.network.C2SOpenSnowSackScreenMessage;
+import com.teammoeg.frostedheart.item.snowsack.ui.LockedSlot;
 import com.teammoeg.frostedheart.item.snowsack.ui.SnowSackMenuProvider;
 import com.teammoeg.frostedheart.item.snowsack.ui.SnowSackScreen;
 import lombok.Getter;
@@ -41,7 +42,6 @@ import net.minecraft.world.InteractionResultHolder;
 import net.minecraft.world.entity.SlotAccess;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.ClickAction;
-import net.minecraft.world.inventory.CraftingContainer;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -51,6 +51,8 @@ import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraftforge.common.util.BlockSnapshot;
+import net.minecraftforge.event.ForgeEventFactory;
 import net.minecraftforge.network.NetworkHooks;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -101,10 +103,22 @@ public class SnowSackItem extends FHBaseItem {
                 return super.use(level, player, hand);
             }
         }
+        if (!player.mayUseItemAt(pos, hitResult.getDirection(), stack)) {
+            return InteractionResultHolder.fail(stack);
+        }
         // 尝试放置雪块
         var snowBlock = Blocks.SNOW_BLOCK.defaultBlockState();
         CollisionContext cc = CollisionContext.of(player);
+        BlockSnapshot replaced = BlockSnapshot.create(level.dimension(), level, pos);
         if (level.isUnobstructed(snowBlock, pos, cc) && level.setBlockAndUpdate(pos, snowBlock)) {
+            // 与普通方块物品一样发出放置事件，领地保护等可以拒绝
+            if (player instanceof ServerPlayer serverPlayer
+                    && ForgeEventFactory.onBlockPlace(player, replaced, hitResult.getDirection())) {
+                replaced.restore(true, false);
+                // 客户端已经预测扣雪，服务端没有变化，需要整体重发
+                serverPlayer.containerMenu.sendAllDataToRemote();
+                return InteractionResultHolder.fail(stack);
+            }
             setSnowAmount(stack, getSnowAmount(stack) - 4);
             level.playSound(null, pos, snowBlock.getSoundType().getPlaceSound(), SoundSource.BLOCKS);
             return InteractionResultHolder.success(stack);
@@ -116,46 +130,70 @@ public class SnowSackItem extends FHBaseItem {
     @Override
     public boolean overrideStackedOnOther(ItemStack stack, Slot slot, ClickAction action, Player player) {
         var item = slot.getItem();
-        if (action == ClickAction.SECONDARY && isSnow(item)) {
-            insertSnow(stack, item, player);
-            return true;
+        if (action != ClickAction.SECONDARY || !isSnow(item)) {
+            return false;
         }
-        return false;
+        // 必须通过槽位取出：合成结果、交易结果等槽位只有在取出时才结算原料
+        int accepted = acceptedItems(stack, item);
+        if (accepted > 0) {
+            ItemStack taken = slot.safeTake(item.getCount(), accepted, player);
+            if (!taken.isEmpty()) {
+                convertItemToSnow(stack, taken);
+                playInsertSound(player);
+            }
+        }
+        return true;
     }
 
     @Override
     public boolean overrideOtherStackedOnMe(ItemStack stack, ItemStack other, Slot slot, ClickAction action, Player player, SlotAccess access) {
         if (action == ClickAction.SECONDARY) {
             if (player.level().isClientSide && !(ClientUtils.getMc().screen instanceof SnowSackScreen) && other.isEmpty()) {
-                openScreenFromClient(player, stack);
-                return true;
-            } else if (isSnow(other)) {
-                insertSnow(stack, other, player);
+                return openScreenFromClient(player, stack);
+            } else if (isSnow(other) && (slot.allowModification(player) || slot instanceof LockedSlot)) {
+                insertSnow(stack, other);
+                slot.setChanged();
+                playInsertSound(player);
                 return true;
             }
         }
         return false;
     }
 
-    private static void insertSnow(ItemStack sack, ItemStack item, Player player) {
+    /**
+     * 雪袋现在能接收多少个该物品。开启溢出销毁时全部接收。
+     */
+    private static int acceptedItems(ItemStack sack, ItemStack item) {
+        if (isDeleteOverflowEnabled(sack)) {
+            return item.getCount();
+        }
+        int space = getMaxSnowAmount(sack) - getSnowAmount(sack);
+        return Math.min(item.getCount(), space / snowPerItem(item.getItem()));
+    }
+
+    private static void insertSnow(ItemStack sack, ItemStack item) {
         int converted = convertItemToSnow(sack, item);
         int remaining = item.getCount() - (converted / snowPerItem(item.getItem()));
         item.setCount(Math.max(remaining, 0));
+    }
+
+    private static void playInsertSound(Player player) {
         player.playSound(SoundEvents.POWDER_SNOW_PLACE, 0.8F, 0.8F + player.getRandom().nextFloat()*0.2F);
         player.playSound(SoundEvents.BUNDLE_INSERT, 0.4F, 0.8F + player.getRandom().nextFloat()*0.4F);
     }
 
 
-    private static void openScreenFromClient(Player player, ItemStack stack) {
-        // FIXME 创造标签页物品栏中打开能刷雪块，目前暂未在其它 GUI 中复现
-        if (player.level().isClientSide) {
-            var slot = CUtils.getItemSlotInPlayerInv(player, stack);
-            // 防止在合成栏打开
-            if (slot == null || (slot.container instanceof CraftingContainer)) {
-                return;
-            }
-            FHNetwork.INSTANCE.sendToServer(new C2SOpenSnowSackScreenMessage(slot.index));
+    /**
+     * @return 是否已请求打开。雪袋不在玩家物品栏里（例如箱子里）时返回 false，由原版处理这次点击
+     */
+    private static boolean openScreenFromClient(Player player, ItemStack stack) {
+        var slot = CUtils.getItemSlotInPlayerInv(player, stack);
+        // 防止在合成栏打开
+        if (slot == null || slot.container != player.getInventory()) {
+            return false;
         }
+        FHNetwork.INSTANCE.sendToServer(new C2SOpenSnowSackScreenMessage(slot.index));
+        return true;
     }
 
     private static void openScreen(Player player, ItemStack stack) {

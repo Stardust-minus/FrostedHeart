@@ -33,9 +33,14 @@ import javax.annotation.Nullable;
 
 public class SnowSackMenuProvider implements MenuProvider {
     private final ItemStack snowSack;
+    private final int index;
 
+    /**
+     * @param index 雪袋在 {@link Player#inventoryMenu} 中的槽位编号
+     */
     public SnowSackMenuProvider(ServerPlayer player, int index) {
         this.snowSack = player.inventoryMenu.getSlot(index).getItem();
+        this.index = index;
     }
 
     @Nonnull
@@ -47,6 +52,6 @@ public class SnowSackMenuProvider implements MenuProvider {
     @Nullable
     @Override
     public AbstractContainerMenu createMenu(int windowId, @NotNull Inventory playerInventory, @NotNull Player player) {
-        return new SnowSackMenu(windowId, playerInventory, snowSack);
+        return new SnowSackMenu(windowId, playerInventory, index);
     }
 }

@@ -31,6 +31,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.client.gui.screens.inventory.MenuAccess;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
@@ -56,9 +57,18 @@ public class SnowSackScreen extends AbstractContainerScreen<SnowSackMenu> implem
         super(menu, playerInventory, title);
         this.imageWidth = 176;
         this.imageHeight = 166;
-        previous = ClientUtils.getMc().screen;
+        previous = returnable(ClientUtils.getMc().screen);
     }
     
+    /**
+     * 打开雪袋时服务端已经关掉了箱子等容器，再回到那个界面只会看到点不动的物品。玩家自己的物品栏界面可以返回。
+     */
+    private static Screen returnable(Screen screen) {
+        return screen instanceof AbstractContainerScreen<?> container
+                && container.getMenu() != ClientUtils.getPlayer().inventoryMenu
+                && !(screen instanceof CreativeModeInventoryScreen) ? null : screen;
+    }
+
     @Override
     protected void init() {
         super.init();
