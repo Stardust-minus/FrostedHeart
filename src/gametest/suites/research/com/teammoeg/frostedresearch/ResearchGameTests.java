@@ -23,6 +23,7 @@ package com.teammoeg.frostedresearch;
 import blusunrize.immersiveengineering.api.multiblocks.MultiblockHandler;
 import blusunrize.immersiveengineering.api.multiblocks.MultiblockHandler.IMultiblock;
 import com.mojang.authlib.GameProfile;
+import com.mojang.datafixers.util.Either;
 import com.teammoeg.chorda.dataholders.team.CTeamDataManager;
 import com.teammoeg.chorda.dataholders.team.SinglePlayerTeamAPIProvider;
 import com.teammoeg.chorda.dataholders.team.TeamDataClosure;
@@ -43,6 +44,8 @@ import com.teammoeg.frostedresearch.knowledge.TechnologyAccessResolver;
 import com.teammoeg.frostedresearch.mixinutil.IOwnerTile;
 import com.teammoeg.frostedresearch.research.Research;
 import com.teammoeg.frostedresearch.research.clues.Clue;
+import com.teammoeg.frostedresearch.research.effects.Effect;
+import com.teammoeg.frostedresearch.research.effects.EffectCrafting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.advancements.Advancement;
 import net.minecraft.gametest.framework.GameTest;
@@ -50,17 +53,20 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.ItemTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.common.crafting.StrictNBTIngredient;
 import net.minecraftforge.common.util.FakePlayerFactory;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
@@ -72,14 +78,48 @@ import net.minecraftforge.fml.loading.FMLPaths;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 @GameTestHolder(FRMain.MODID)
 @PrefixGameTestTemplate(false)
 public final class ResearchGameTests {
     private ResearchGameTests() {
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void sharedRecipeScanFindsTheSameRecipes(GameTestHelper helper) {
+        List<Ingredient> ingredients = List.of(
+                Ingredient.of(Items.STICK), Ingredient.of(Items.IRON_INGOT, Items.GOLD_INGOT), Ingredient.of(ItemTags.PLANKS),
+                Ingredient.of(Items.BEDROCK), StrictNBTIngredient.of(new ItemStack(Items.TORCH)));
+        for (Ingredient ingredient : ingredients) {
+            Set<ResourceLocation> expected = new HashSet<>();
+            for (Recipe<?> recipe : helper.getLevel().getRecipeManager().getRecipes())
+                if (ingredient.test(recipe.getResultItem(helper.getLevel().registryAccess())))
+                    expected.add(recipe.getId());
+            helper.assertTrue(expected.isEmpty() == ingredient.test(new ItemStack(Items.BEDROCK)),
+                    "only the bedrock ingredient may match no recipe");
+            EffectCrafting alone = craftingEffect(ingredient);
+            alone.reload();
+            EffectCrafting shared = craftingEffect(ingredient);
+            EffectCrafting.shareRecipeScan(() -> {
+                craftingEffect(Ingredient.of(Items.CHEST)).reload();
+                shared.reload();
+            });
+            helper.assertTrue(alone.getUnlocks().size() == expected.size() && expected.equals(Set.copyOf(alone.getUnlocks())),
+                    "a single effect must unlock every recipe its ingredient accepts");
+            helper.assertTrue(shared.getUnlocks().size() == expected.size() && expected.equals(Set.copyOf(shared.getUnlocks())),
+                    "a shared recipe scan must unlock the same recipes");
+        }
+        helper.succeed();
+    }
+
+    private static EffectCrafting craftingEffect(Ingredient ingredient) {
+        return new EffectCrafting(Either.left(ingredient), new Effect.BaseData("", List.of(), Optional.empty(), "", false));
     }
 
     @GameTest(template = "empty", timeoutTicks = 40)

@@ -46,6 +46,7 @@ import com.teammoeg.frostedresearch.network.FHResearchSyncEndPacket;
 import com.teammoeg.frostedresearch.network.FHResearchSyncPacket;
 import com.teammoeg.frostedresearch.research.Research;
 import com.teammoeg.frostedresearch.research.ResearchCategory;
+import com.teammoeg.frostedresearch.research.effects.EffectCrafting;
 
 import io.netty.buffer.Unpooled;
 import net.minecraft.nbt.CompoundTag;
@@ -360,7 +361,7 @@ public class FHResearch {
     // called after reload
     public static void reindex() {
         allResearches.get().forEach(Research::doReindex);
-        allResearches.get().forEach(Research::doIndex);
+        EffectCrafting.shareRecipeScan(() -> allResearches.get().forEach(Research::doIndex));
         // Effect indexing re-declares the global lock lists that every access projection reads.
         TechnologyAccessResolver.invalidateAll();
         DistExecutor.safeRunWhenOn(Dist.CLIENT, ()->ResearchJeiBridge::sync);

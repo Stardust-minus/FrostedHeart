@@ -48,6 +48,8 @@ import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.EnumMap;
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.Supplier;
 
@@ -59,10 +61,13 @@ public final class P2PTerminalBlock extends CGuiBlock<P2PTerminalBlockEntity> {
 
     private static final VoxelShape BODY = Block.box(1, 0, 1, 15, 14, 15);
     private final P2PTerminalRole role;
+    private final Map<Direction, VoxelShape> shapes = new EnumMap<>(Direction.class);
 
     public P2PTerminalBlock(Properties properties, P2PTerminalRole role) {
         super(properties);
         this.role = Objects.requireNonNull(role, "role");
+        for (Direction facing : Direction.values())
+            shapes.put(facing, createShape(role, facing));
         registerDefaultState(stateDefinition.any()
                 .setValue(FACING, Direction.NORTH)
                 .setValue(VISUAL_STATE, P2PTerminalVisualState.UNBOUND));
@@ -166,7 +171,10 @@ public final class P2PTerminalBlock extends CGuiBlock<P2PTerminalBlockEntity> {
             BlockPos pos,
             CollisionContext context
     ) {
-        Direction facing = state.getValue(FACING);
+        return shapes.get(state.getValue(FACING));
+    }
+
+    private static VoxelShape createShape(P2PTerminalRole role, Direction facing) {
         return switch (role) {
             case SHIPPING -> BODY;
             case RECEIVING -> Shapes.or(BODY, frontPort(facing, 4, 12));

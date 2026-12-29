@@ -79,3 +79,7 @@ capacity eviction, invalidation, failure and rollback. Two real-level cases exer
 覆盖生长增产记账、成熟后施肥、预览、NBT 恢复、重置清理、多层根部及 Create 公共破坏掉落路径。行为与验证边界见[作物肥料](../../docs/climate/crop-fertilization.md)。
 
 独立栽培橡树原型验证使用 `frostedheart_cultivated_oak` 命名空间；配置、试用方式和验证范围见[栽培橡树](../../docs/climate/cultivated-oak.md)。
+
+方块状态共享数据验证使用命名空间 `frostedheart_block_state_data`，入口：
+`./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedheart_block_state_data -PgameTestDirectory=build/block-state-gametest`。
+覆盖全部已注册方块和流体的逐属性相邻状态、非法属性与取值、每个状态 18 项朝向支撑与逐项重算一致，以及点对点终端的形状复用。
