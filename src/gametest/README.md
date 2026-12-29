@@ -105,3 +105,7 @@ capacity eviction, invalidation, failure and rollback. Two real-level cases exer
 方块状态共享数据验证使用命名空间 `frostedheart_block_state_data`，入口：
 `./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedheart_block_state_data -PgameTestDirectory=build/block-state-gametest`。
 覆盖全部已注册方块和流体的逐属性相邻状态、非法属性与取值、每个状态 18 项朝向支撑与逐项重算一致，以及点对点终端的形状复用。
+
+区块生成捷径的等价性验证使用命名空间 `frostedheart_chunk_generation`：
+`./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedheart_chunk_generation -PgameTestDirectory=build/chunk-generation-gametest`。
+使用原版噪声设置，将整格判断与逐方块计算对比，并覆盖结构地形修正、群系缓存和地表读写。整合包地形需用存档对比，方法见[区块生成的等价捷径](../../docs/worldgen/chunk-generation.md)。

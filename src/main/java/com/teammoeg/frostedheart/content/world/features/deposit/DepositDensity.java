@@ -15,15 +15,9 @@ public record DepositDensity(DensityFunction input, DensityFunction regions, Den
             Codec.STRING.fieldOf("field").forGetter(DepositDensity::field)
     ).apply(i, DepositDensity::new)));
     @Override public double compute(FunctionContext context) {
-        var source = DepositRegions.resolve(regions);
         boolean cavity = field.equals("cavity");
-        if (source == null || !source.affectsHeight(context.blockY(), -36, 60))
-            return cavity ? .8 : input.compute(context);
-        var plan = source.layout(context.blockX(), context.blockZ());
-        if (plan == null || Math.abs((long) context.blockX() - plan.center().getX()) > 144
-                || Math.abs((long) context.blockZ() - plan.center().getZ()) > 144
-                || context.blockY() < plan.center().getY() - 36 || context.blockY() > plan.center().getY() + 60)
-            return cavity ? .8 : input.compute(context);
+        var plan = affectingLayout(context.blockX(), context.blockY(), context.blockZ());
+        if (plan == null) return cavity ? .8 : input.compute(context);
         var column = plan.column(context.blockX(), context.blockZ());
         if (cavity) return column.density(context.blockY());
         boolean aquifer = field.equals("floodedness");
@@ -31,6 +25,25 @@ public record DepositDensity(DensityFunction input, DensityFunction regions, Den
         if (weight <= 0) return input.compute(context);
         double local = aquifer ? -1 : shape.compute(context);
         return weight >= 1 ? local : input.compute(context) * (1 - weight) + local * weight;
+    }
+    /** The deposit whose influence reaches the block, or null where the original density applies. */
+    private DepositLayout affectingLayout(int x, int y, int z) {
+        var source = DepositRegions.resolve(regions);
+        if (source == null || !source.affectsHeight(y, -36, 60)) return null;
+        var plan = source.layout(x, z);
+        return plan == null || Math.abs((long) x - plan.center().getX()) > 144 || Math.abs((long) z - plan.center().getZ()) > 144
+                || y < plan.center().getY() - 36 || y > plan.center().getY() + 60 ? null : plan;
+    }
+    /**
+     * Whether {@link #compute} returns the input unchanged in the whole box. The influence of a deposit is much
+     * larger than the interpolation cells this is used for, so it cannot reach the box without covering a corner.
+     */
+    public boolean passesThrough(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
+        if (field.equals("cavity")) return false;
+        for (int corner = 0; corner < 8; corner++) {
+            if (affectingLayout((corner & 1) == 0 ? minX : maxX, (corner & 2) == 0 ? minY : maxY, (corner & 4) == 0 ? minZ : maxZ) != null) return false;
+        }
+        return true;
     }
     @Override public void fillArray(double[] values, ContextProvider provider) { provider.fillAllDirectly(values, this); }
     @Override public DensityFunction mapAll(Visitor visitor) {

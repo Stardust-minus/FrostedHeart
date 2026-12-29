@@ -22,6 +22,19 @@ final class IceCaveTerrain {
         return level.getBiome(pos).is(BIOME);
     }
 
+    /** Whether any block of the chunk can be in the biome: its lookup only picks from the biome cells checked here. */
+    static boolean reachesChunk(WorldGenLevel level, int minX, int minZ) {
+        int minY = Math.max(MIN_Y, level.getMinBuildHeight());
+        for (int y = minY - 2 >> 2; y <= (MAX_Y - 2 >> 2) + 1; y++) {
+            for (int z = minZ - 2 >> 2; z <= (minZ + 13 >> 2) + 1; z++) {
+                for (int x = minX - 2 >> 2; x <= (minX + 13 >> 2) + 1; x++) {
+                    if (level.getNoiseBiome(x, y, z).is(BIOME)) return true;
+                }
+            }
+        }
+        return false;
+    }
+
     static boolean ice(BlockState state) {
         return state.is(Blocks.ICE) || state.is(Blocks.PACKED_ICE) || state.is(Blocks.BLUE_ICE)
                 || state.is(FHBlocks.FIRM_ICE_BLOCK.get());

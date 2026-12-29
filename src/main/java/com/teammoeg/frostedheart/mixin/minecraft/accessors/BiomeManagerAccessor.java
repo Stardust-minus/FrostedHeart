@@ -27,4 +27,7 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 public interface BiomeManagerAccessor {
     @Accessor("biomeZoomSeed")
     long getBiomeZoomSeed();
+
+    @Accessor("noiseBiomeSource")
+    BiomeManager.NoiseBiomeSource getNoiseBiomeSource();
 }

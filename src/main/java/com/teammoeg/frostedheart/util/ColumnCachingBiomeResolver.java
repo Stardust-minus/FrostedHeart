@@ -61,7 +61,7 @@ public final class ColumnCachingBiomeResolver implements BiomeResolver {
     private final Holder<Biome>[] biomes;
     private final int firstQuartX, firstQuartZ, minQuartY, countY;
     private final Holder<Biome>[][] columns = new Holder[16][];
-    private final MutableContext ctx = new MutableContext();
+    private final ColumnContext ctx = new ColumnContext();
 
     @SuppressWarnings("unchecked")
     public ColumnCachingBiomeResolver(MultiNoiseBiomeSource source, Climate.Sampler sampler, ChunkAccess chunk) {
@@ -142,14 +142,5 @@ public final class ColumnCachingBiomeResolver implements BiomeResolver {
         Holder<Biome>[] col = new Holder[countY];
         for (int y = 0; y < countY; y++) col[y] = biomes[winners[y]];
         return col;
-    }
-
-    /** 可变 FunctionContext，替代每次 new SinglePointContext（vanilla compute 只读坐标）。 */
-    static final class MutableContext implements DensityFunction.FunctionContext {
-        private int x, y, z;
-        void set(int x, int y, int z) { this.x = x; this.y = y; this.z = z; }
-        @Override public int blockX() { return x; }
-        @Override public int blockY() { return y; }
-        @Override public int blockZ() { return z; }
     }
 }
