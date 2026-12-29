@@ -500,7 +500,7 @@ public final class IceCaveFeatureGameTests {
                     new Class<?>[] {WorldGenLevel.class}, (proxy, method, args) -> {
                         if (method.getName().equals("getBlockState")) return get((BlockPos) args[0]);
                         if (method.getName().equals("getFluidState")) return get((BlockPos) args[0]).getFluidState();
-                        if (method.getName().equals("getBiome")) return caveBiome;
+                        if (method.getName().equals("getBiome") || method.getName().equals("getNoiseBiome")) return caveBiome;
                         if (method.getName().equals("getHeight")) return 200;
                         if (method.getName().equals("getSeed")) return worldSeed;
                         if (method.getName().equals("getMinBuildHeight")) return -64;
