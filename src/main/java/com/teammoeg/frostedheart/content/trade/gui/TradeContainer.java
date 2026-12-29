@@ -304,6 +304,7 @@ public class TradeContainer extends AbstractContainerMenu {
 
     @Override
     public void removed(Player pPlayer) {
+        super.removed(pPlayer);
         // 无实体居民无需清理交易状态
         if (ve != null)
             this.ve.setTradingPlayer(null);
@@ -410,10 +411,11 @@ public class TradeContainer extends AbstractContainerMenu {
             ItemStack itemstack1 = slotObject.getItem();
             itemstack = itemstack1.copy();
             if (slot < slotCount) {
-                if (!this.moveItemStackTo(itemstack1, slotCount, this.slots.size(), true)) {
+                // this.slots only lists the player's slots and hides the menu's full list.
+                if (!this.moveItemStackTo(itemstack1, slotCount, super.slots.size(), true)) {
                     return ItemStack.EMPTY;
                 }
-            } else if (!this.tryMergeStack(itemstack1, 0, slotCount)) {
+            } else if (!this.moveItemStackTo(itemstack1, 0, slotCount, false)) {
                 return ItemStack.EMPTY;
             }
 
@@ -425,23 +427,6 @@ public class TradeContainer extends AbstractContainerMenu {
         }
 
         return itemstack;
-    }
-
-    protected boolean tryMergeStack(ItemStack pStack, int pStartIndex, int pEndIndex) {
-        boolean inAllowedRange = true;
-        int allowedStart = pStartIndex;
-        for (int i = pStartIndex; i < pEndIndex; i++) {
-            boolean mayplace = this.slots.get(i).mayPlace(pStack);
-            if (inAllowedRange && (!mayplace || i == pEndIndex - 1)) {
-                if (this.moveItemStackTo(pStack, allowedStart, i, false))
-                    return true;
-                inAllowedRange = false;
-            } else if (!inAllowedRange && mayplace) {
-                allowedStart = i;
-                inAllowedRange = true;
-            }
-        }
-        return false;
     }
 
     public void update(CompoundTag sdata, CompoundTag splayer, RelationList rels, boolean isReset) {

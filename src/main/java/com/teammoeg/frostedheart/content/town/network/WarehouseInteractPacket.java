@@ -80,6 +80,8 @@ public class WarehouseInteractPacket implements CMessage {
 					}
 				} else if (this.action == Action.EXTRACT) {
 					if (targetItem.isEmpty()) return;
+					// A second click can be sent before the client sees the first stack on the cursor.
+					if (!this.isShift && !carried.isEmpty()) return;
 					int amountToTake  = targetItem.getMaxStackSize();
 					if (button==1) {
 						int halfToTake = (int) Math.ceil(town.getResourceHolder().get(targetItem) / 2);
