@@ -72,7 +72,7 @@ public class SnowSackSlot extends Slot {
     }
 
     /**
-     * 显示内容由雪袋的雪量算出，这里不改雪量。服务端同步槽位时也会调用本方法，真正的雪量随雪袋物品一起同步。
+     * 显示内容由雪袋的雪量算出，这里不改雪量。服务端同步槽位时也会调用本方法，真正的雪量由{@link SnowSackMenu}的雪量数据槽同步。
      */
     @Override
     public void set(ItemStack stack) {

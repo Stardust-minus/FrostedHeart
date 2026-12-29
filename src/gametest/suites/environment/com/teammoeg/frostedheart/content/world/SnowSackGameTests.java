@@ -26,12 +26,15 @@ import com.teammoeg.frostedheart.item.snowsack.ui.SnowSackMenu;
 import com.teammoeg.frostedheart.item.snowsack.ui.SnowSackMenuProvider;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.NonNullList;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.inventory.ContainerSynchronizer;
 import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -41,10 +44,12 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.util.FakePlayer;
+import net.minecraftforge.event.entity.player.EntityItemPickupEvent;
 import net.minecraftforge.event.level.BlockEvent;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
 
+import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
 
@@ -181,6 +186,101 @@ public final class SnowSackGameTests {
         h.assertTrue(snow(player, menu) == before, "split and double click conserve snow");
         menu.clicked(SNOW_BLOCK_SLOT, 0, ClickType.PICKUP, player);
         h.assertTrue(snow(player, menu) == before, "inserting held snowballs through the block slot conserves snow");
+        h.succeed();
+    }
+
+    /** A second menu that only learns what the server menu sends, like the one behind the client's screen. */
+    private static SnowSackMenu mirror(SnowSackMenu server, ServerPlayer viewer, int sackSlot) {
+        var client = new SnowSackMenu(server.containerId, viewer.getInventory(), sackSlot);
+        server.setSynchronizer(new ContainerSynchronizer() {
+            @Override
+            public void sendInitialData(AbstractContainerMenu menu, NonNullList<ItemStack> slots, ItemStack carried, int[] data) {
+                client.initializeContents(menu.getStateId(), slots.stream().map(ItemStack::copy).toList(), carried.copy());
+                for (int i = 0; i < data.length; i++) client.setData(i, data[i]);
+            }
+
+            @Override
+            public void sendSlotChange(AbstractContainerMenu menu, int slot, ItemStack stack) {
+                client.setItem(slot, menu.getStateId(), stack.copy());
+            }
+
+            @Override
+            public void sendCarriedChange(AbstractContainerMenu menu, ItemStack stack) {
+                client.setCarried(stack.copy());
+            }
+
+            @Override
+            public void sendDataChange(AbstractContainerMenu menu, int id, int value) {
+                client.setData(id, value);
+            }
+        });
+        return client;
+    }
+
+    private static void assertSameSnow(GameTestHelper h, String when, int snow, SnowSackMenu server, SnowSackMenu client) {
+        String expected = snow + " snow, " + Math.min(16, snow) + " balls, " + Math.min(64, snow / 4) + " blocks";
+        for (var menu : List.of(server, client)) {
+            String shown = menu.getSnowAmount() + " snow, " + menu.getSlot(SNOWBALL_SLOT).getItem().getCount() + " balls, "
+                    + menu.getSlot(SNOW_BLOCK_SLOT).getItem().getCount() + " blocks";
+            h.assertTrue(shown.equals(expected) && SnowSackItem.getSnowAmount(menu.getSnowSack()) == snow,
+                    when + ": " + (menu == client ? "client" : "server") + " shows " + shown + " and its sack holds "
+                            + SnowSackItem.getSnowAmount(menu.getSnowSack()) + ", expected " + expected);
+        }
+    }
+
+    /**
+     * Auto pickup fills the sack while its screen is open. The offhand slot is not part of this menu, so its sack stack
+     * never reaches the client; only the snow amount does.
+     */
+    @GameTest(template = "phase0a_empty")
+    public static void clientMenuFollowsSnowPickedUpByTheServer(GameTestHelper h) {
+        for (int sackSlot : new int[]{HOTBAR_START, InventoryMenu.SHIELD_SLOT}) {
+            var player = player(h);
+            var viewer = player(h);
+            for (var owner : List.of(player, viewer)) {
+                var sack = sack(0);
+                SnowSackItem.setAutoPickup(sack, true);
+                owner.inventoryMenu.getSlot(sackSlot).set(sack);
+            }
+            var server = (SnowSackMenu) new SnowSackMenuProvider(player, sackSlot).createMenu(1, player.getInventory(), player);
+            player.containerMenu = server;
+            var client = mirror(server, viewer, sackSlot);
+            int snow = 0;
+            for (var picked : List.of(new ItemStack(Items.SNOWBALL, 5), new ItemStack(Items.SNOWBALL, 10),
+                    new ItemStack(Items.SNOW_BLOCK, 5), new ItemStack(Items.SNOW_BLOCK, 64), new ItemStack(Items.SNOWBALL, 1))) {
+                snow += value(picked);
+                var entity = new ItemEntity(h.getLevel(), player.getX(), player.getY(), player.getZ(), picked);
+                MinecraftForge.EVENT_BUS.post(new EntityItemPickupEvent(player, entity));
+                assertSameSnow(h, "slot " + sackSlot + " after picking up " + snow, snow, server, client);
+            }
+            // The client predicts the click on its own sack before the server answers.
+            client.clicked(SNOWBALL_SLOT, 0, ClickType.PICKUP, viewer);
+            server.clicked(SNOWBALL_SLOT, 0, ClickType.PICKUP, player);
+            h.assertTrue(client.getCarried().is(Items.SNOWBALL) && client.getCarried().getCount() == 16,
+                    "slot " + sackSlot + " predicted taking " + client.getCarried());
+            server.broadcastChanges();
+            assertSameSnow(h, "slot " + sackSlot + " after taking 16", snow - 16, server, client);
+            h.assertTrue(ItemStack.matches(server.getCarried(), client.getCarried()), "both hold the same snowballs");
+        }
+        h.succeed();
+    }
+
+    /** Right clicking the open sack itself with loose snow, then the full resend a lagging client asks for. */
+    @GameTest(template = "phase0a_empty")
+    public static void insertingThroughTheLockedSlotUpdatesTheAmount(GameTestHelper h) {
+        var player = player(h);
+        var viewer = player(h);
+        for (var owner : List.of(player, viewer)) owner.getInventory().setItem(0, sack(100));
+        var server = open(player, 0);
+        var client = mirror(server, viewer, HOTBAR_START);
+        server.setCarried(new ItemStack(Items.SNOWBALL, 16));
+        int openSackSlot = FIRST_INVENTORY_SLOT + 27;
+        server.clicked(openSackSlot, 1, ClickType.PICKUP, player);
+        h.assertTrue(server.getCarried().isEmpty(), "the open sack takes held snowballs");
+        server.broadcastChanges();
+        assertSameSnow(h, "after inserting 16", 116, server, client);
+        server.broadcastFullState();
+        assertSameSnow(h, "after a full resend", 116, server, client);
         h.succeed();
     }
 

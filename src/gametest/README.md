@@ -82,5 +82,5 @@ capacity eviction, invalidation, failure and rollback. Two real-level cases exer
 
 物品守恒与方块掉落回归使用命名空间 `frostedheart_world_items`：
 `./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedheart_world_items -PgameTestDirectory=build/world-items-gametest`。
-覆盖雪袋的拖拽、合成取出、数字键、槽位对象替换与放置事件，雪铲中途损坏，衣柜两个半格的破坏、关闭菜单与存盘标记，
+覆盖雪袋的拖拽、合成取出、数字键、槽位对象替换、放置事件与客户端菜单雪量同步，雪铲中途损坏，衣柜两个半格的破坏（含创造模式）、关闭菜单与存盘标记，
 双层压实雪台阶、施肥耕地、火药桶炸潜影盒的掉落，好奇心 Boss 被岩浆击杀的结算，以及植物枯死对下方方块的影响。界面操作需客户端验收。

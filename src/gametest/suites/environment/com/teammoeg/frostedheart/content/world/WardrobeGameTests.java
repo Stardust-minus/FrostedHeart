@@ -33,6 +33,7 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -169,6 +170,30 @@ public final class WardrobeGameTests {
             h.assertTrue(level.getBlockState(pos).isAir() && level.getBlockState(pos.above()).isAir(), "both halves are gone");
             int wardrobes = dropped(level, pos, FHBlocks.WARDROBE.asItem()), shields = dropped(level, pos, Items.SHIELD);
             h.assertTrue(wardrobes == 1 && shields == 1,
+                    "upper=" + upper + " dropped " + wardrobes + " wardrobes and " + shields + " shields");
+            clearDrops(level, pos);
+        }
+        h.succeed();
+    }
+
+    /** Creative mining of either half gives no wardrobe, like a vanilla door, but the contents still drop once. */
+    @GameTest(template = "phase0a_empty")
+    public static void creativeMiningDropsNoWardrobe(GameTestHelper h) {
+        var level = h.getLevel();
+        for (boolean upper : new boolean[]{false, true}) {
+            BlockPos pos = place(h);
+            clearDrops(level, pos);
+            var miner = new FakePlayer(level, new GameProfile(UUID.randomUUID(), "wardrobe-miner"));
+            miner.setPos(Vec3.atBottomCenterOf(pos.north()));
+            miner.gameMode.changeGameModeForPlayer(GameType.CREATIVE);
+            var user = new ServerPlayer(level.getServer(), level, new GameProfile(UUID.randomUUID(), "wardrobe"));
+            int offhandSlot = 16;
+            ((WardrobeBlockEntity) level.getBlockEntity(pos)).createMenu(1, user.getInventory(), user)
+                    .getSlot(offhandSlot).set(new ItemStack(Items.SHIELD));
+            miner.gameMode.destroyBlock(upper ? pos.above() : pos);
+            h.assertTrue(level.getBlockState(pos).isAir() && level.getBlockState(pos.above()).isAir(), "both halves are gone");
+            int wardrobes = dropped(level, pos, FHBlocks.WARDROBE.asItem()), shields = dropped(level, pos, Items.SHIELD);
+            h.assertTrue(wardrobes == 0 && shields == 1,
                     "upper=" + upper + " dropped " + wardrobes + " wardrobes and " + shields + " shields");
             clearDrops(level, pos);
         }

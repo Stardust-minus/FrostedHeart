@@ -81,11 +81,8 @@ public class SnowSackEventHandler {
         if (player.level().isClientSide) return;
         // 只需要同步当前玩家的菜单
         if (player.containerMenu instanceof SnowSackMenu snowSackMenu) {
-            // 更新雪量显示
-            snowSackMenu.updateSnowAmount();
             // 广播变更到客户端
             snowSackMenu.broadcastChanges();
-
         }
     }
 }

@@ -98,9 +98,8 @@ public class WardrobeBlock extends CBlock implements CEntityBlock<WardrobeBlockE
     }
 
     public void playerWillDestroy(Level pLevel, BlockPos pPos, BlockState pState, Player pPlayer) {
-        // Creative breaking gives no item, so remove the other half before updateShape drops it.
         if (!pLevel.isClientSide && pPlayer.isCreative()) {
-            preventOtherPartDrop(pLevel, pPos, pState, pPlayer);
+            preventLowerPartDrop(pLevel, pPos, pState, pPlayer);
         }
         super.playerWillDestroy(pLevel, pPos, pState, pPlayer);
     }
@@ -136,24 +135,19 @@ public class WardrobeBlock extends CBlock implements CEntityBlock<WardrobeBlockE
 		super.onRemove(pState, pLevel, pPos, pNewState, pIsMoving);
 	}
 
-	// Drop the bottom part of the door when broken in creative mode
-    public static void preventOtherPartDrop(Level pLevel, BlockPos pPos, BlockState pState, Player pPlayer) {
-        DoubleBlockHalf doubleblockhalf = pState.getValue(HALF);
-        
-        if (doubleblockhalf == DoubleBlockHalf.UPPER) {
+    /**
+     * Creative mining gives no item. Only the lower half has loot, so it is removed without drops when the upper half is
+     * mined; when the lower half itself is mined, {@link #updateShape} removes the upper half, which drops nothing.
+     * Same rule as vanilla's {@link DoublePlantBlock} and {@link DoorBlock}.
+     */
+    private static void preventLowerPartDrop(Level pLevel, BlockPos pPos, BlockState pState, Player pPlayer) {
+        if (pState.getValue(HALF) == DoubleBlockHalf.UPPER) {
             BlockPos blockpos = pPos.below();
             BlockState blockstate = pLevel.getBlockState(blockpos);
             if (blockstate.is(pState.getBlock()) && blockstate.getValue(HALF) == DoubleBlockHalf.LOWER) {
                 BlockState blockstate1 = blockstate.getFluidState().is(Fluids.WATER) ? Blocks.WATER.defaultBlockState() : Blocks.AIR.defaultBlockState();
                 pLevel.setBlock(blockpos, blockstate1, 35);
                 pLevel.levelEvent(pPlayer, 2001, blockpos, Block.getId(blockstate));
-            }
-        } else if (doubleblockhalf == DoubleBlockHalf.LOWER) {
-            BlockState blockstate2 = pLevel.getBlockState(pPos.above());
-            if (blockstate2.is(pState.getBlock()) && blockstate2.getValue(HALF) == DoubleBlockHalf.UPPER) {
-                BlockState blockstate3 = blockstate2.getFluidState().is(Fluids.WATER) ? Blocks.WATER.defaultBlockState() : Blocks.AIR.defaultBlockState();
-                pLevel.setBlock(pPos.above(), blockstate3, 35);
-                pLevel.levelEvent(pPlayer, 2001, pPos.above(), Block.getId(blockstate2));
             }
         }
     }
