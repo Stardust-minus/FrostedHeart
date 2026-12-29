@@ -416,4 +416,14 @@ public final class PlayerTriggers extends SimpleJsonResourceReloadListener {
 
     @SubscribeEvent
     public static void logout(PlayerEvent.PlayerLoggedOutEvent event) { sessions.remove(event.getEntity()); }
+
+    /**
+     * The respawned entity equals the old one, whose id it takes over. The weak map would still drop the
+     * pending waits once the old entity is collected, so the live player becomes the key.
+     */
+    @SubscribeEvent
+    public static void respawn(PlayerEvent.PlayerRespawnEvent event) {
+        Session session = sessions.remove(event.getEntity());
+        if (session != null) sessions.put((ServerPlayer) event.getEntity(), session);
+    }
 }

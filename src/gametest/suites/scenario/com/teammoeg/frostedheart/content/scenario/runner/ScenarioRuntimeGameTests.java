@@ -285,4 +285,67 @@ public class ScenarioRuntimeGameTests {
                 && ScriptValues.text(resumed.value("bag[1]")).equals("ok"), "scope reload");
         helper.succeed();
     }
+
+    /** Respawning (death or leaving the End) moves the running stories to a new capability instance. */
+    @GameTest(template = "phase0a_empty", timeoutTicks = 60)
+    public static void storiesContinueAfterRespawn(GameTestHelper helper) {
+        var server = helper.getLevel().getServer();
+        var player = new net.minecraft.server.level.ServerPlayer(server, helper.getLevel(),
+                new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "scenario-respawn"));
+        var connection = new net.minecraft.network.Connection(net.minecraft.network.protocol.PacketFlow.SERVERBOUND);
+        var channel = new io.netty.channel.embedded.EmbeddedChannel(connection);
+        connection.setProtocol(net.minecraft.network.ConnectionProtocol.PLAY);
+        server.getPlayerList().placeNewPlayer(connection, player);
+        var current = player;
+        try {
+            var before = com.teammoeg.frostedheart.content.scenario.FHScenario.get(player);
+            before.init(player, "en_us");
+            before.beginTick(1000);
+            var wait = new PlayerTriggers.Definition(new ResourceLocation("test:respawn"),
+                    PlayerTriggers.parse(JsonParser.parseString("{'type':'delay','ticks':2}").getAsJsonObject()),
+                    "scene", null, "Wait", java.util.Optional.empty());
+            int[] fired = {0};
+            PlayerTriggers.observe(player, "respawn", true, java.util.Set.of(), java.util.List.of(wait), done -> fired[0]++);
+
+            current = server.getPlayerList().respawn(player, false);
+            var after = com.teammoeg.frostedheart.content.scenario.FHScenario.get(current);
+            helper.assertTrue(after != before, "respawn creates another capability instance");
+            var live = current;
+            helper.assertTrue(triggerSessionKeys().stream().anyMatch(key -> key == live),
+                    "pending triggers are still keyed by the replaced entity and vanish when it is collected");
+            for (int i = 0; i < 3; i++) PlayerTriggers.advance(current);
+            helper.assertTrue(fired[0] == 1, "a trigger armed before death must still fire, fired " + fired[0]);
+
+            after.init(current, "en_us");
+            var act = after.getCurrentAct();
+            act.setScenario(new com.teammoeg.frostedheart.content.scenario.parser.ScenarioParser().parseString("long",
+                    java.util.List.of("@script", "n = 0;", "while (n < 3000) { n++; }", "@endscript")));
+            act.setStatus(RunStatus.RUNNING);
+            for (int tick = 0; tick < 40 && act.isRunning(); tick++) {
+                after.beginTick(1000);
+                after.tickActs();
+            }
+            helper.assertTrue(act.getStatus() == RunStatus.STOPPED && after.getContext().getVarData().get("n") == 3000,
+                    "a story longer than one tick's budget froze after respawn at n="
+                            + after.getContext().getVarData().get("n") + ", status " + act.getStatus());
+            var story = after.objective("test:respawn");
+            helper.assertTrue(story == after.acts.get(ActNamespace.objective("test:respawn"))
+                    && ((ActScenarioContext) after.getContext()).conductor() == after,
+                    "script commands must address the respawned player's conductor");
+        } finally {
+            server.getPlayerList().remove(current);
+            channel.finishAndReleaseAll();
+        }
+        helper.succeed();
+    }
+
+    private static java.util.Set<?> triggerSessionKeys() {
+        try {
+            var sessions = PlayerTriggers.class.getDeclaredField("sessions");
+            sessions.setAccessible(true);
+            return ((java.util.Map<?, ?>) sessions.get(null)).keySet();
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException(failure);
+        }
+    }
 }

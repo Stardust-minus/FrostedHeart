@@ -127,7 +127,16 @@ public class ScenarioConductor implements NBTSerializable{
     private ActNamespace lastCurrent;
 	private static final ActNamespace init=new ActNamespace(null,null);
 
-    public void copy() {}
+    /**
+     * Takes over the stories of the previous player entity after a respawn. The capability copy shares
+     * the previous instance's acts, context and objectives, which still refer to that instance: its
+     * node budget is no longer refilled and its current act no longer advances.
+     */
+    public void adoptStories() {
+        context.conductor = this;
+        objectives.bind(this);
+        for (Act act : byId) act.owner = this;
+    }
     public void enableActs() {
     	if(!isActsEnabled) {
     		isActsEnabled=true;

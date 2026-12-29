@@ -91,7 +91,7 @@ continue 的注册当前使用字面量 chapter/act，却读取同名字符串�
 
 ## 外部触发服务（2026-12-15）
 
-`content/scenario/trigger/PlayerTriggers` 用 Forge 数据包监听器加载 `data/<namespace>/player_triggers/<path>.json`。注册时绑定条件和玩家起点。服务在玩家服务端 Tick 结束阶段、剧情调度前检查等待项，先移除命中项再回调。退出时释放会话。重载后的定义供新登记使用。会话计时与起点不单独存档，WAITTRIGGER 读档时仍按标签恢复剧情，持久 flag 由 ScenarioFlags.restore 恢复未完成的监听。
+`content/scenario/trigger/PlayerTriggers` 用 Forge 数据包监听器加载 `data/<namespace>/player_triggers/<path>.json`。注册时绑定条件和玩家起点。服务在玩家服务端 Tick 结束阶段、剧情调度前检查等待项，先移除命中项再回调。退出时释放会话，死亡重生或从末地返回时会话改由新实体持有。重载后的定义供新登记使用。会话计时与起点不单独存档，WAITTRIGGER 读档时仍按标签恢复剧情，持久 flag 由 ScenarioFlags.restore 恢复未完成的监听。
 
 客户端就绪后 FHScenario.startFor 启用 ScenarioConductor。ObjectiveRegistry 负责重载阶段表，ObjectiveManager 负责可见性、条件进度、脚本转移和玩家存档。MCCommands.flag 通过 ScenarioFlags 发布状态。参见[阶段编写示例](stages.md)。
 
@@ -146,6 +146,8 @@ continue 的注册当前使用字面量 chapter/act，却读取同名字符串�
 `PlayerTriggers.Sample.actionsEnabled` 在显示条件、团队任务和普通外部订阅中为真，在个人任务阶段中仅对追踪项为真。`Move` 与 `interact` 在叶节点检查它，组合中的时间和标记仍可独立累计。`interactionOwner` 记录交互发生时的追踪任务。切走记录 `pausedAt`，重新追踪时 `Instance.resumePosition` 将阶段及单独重置过的触发器起点平移未追踪期间的位移。
 
 任务存档的 `objectives.$stories` 按触发顺序存放已有待播或播放中脚本的任务 ID。每个任务使用 `pending`、`script`、`next` 和 `once` 保存本次转移，结算或整项重置移除队列项。未追踪时保留 `RunStatus.PAUSED`，不占用前台。普通 `@queue` 和已触发的 flag 回调另用 `Act.saveQueue/loadQueue` 保存各自的 `queue`，相对标签入队时补全文件名。全局队列放在玩家剧情存档根，其他队列随各自的 Act 保存。
+
+死亡重生或从末地返回会换新的玩家实体和 `ScenarioConductor`。`FHCommonEvents.death` 浅拷贝能力后调用 `adoptStories`，把 Act、上下文和 `ObjectiveManager` 的归属改到新实例，剧情预算和前台 Act 由新实例继续推进。
 
 切换时 `ScenarioConductor.pauseObjective` 取消旧等待、清理对话并释放前台。登录时 `enableActs` 将未结算的任务脚本交回 `Instance.resumeStory`。`ScenarioParser.createCommand` 将 `@save` 解析为标签，`Act.setCurrentLabel` 记录恢复点及该处的返回栈。存档复用 `currentLabel` 与 `callStack`，不再从旧的 `resumeNode` 直接重发等待指令。没有有效恢复点则使用 `script`，旧存档缺少该字段时按当前阶段的 `pending` 找到触发条目。见[脚本示例](stages.md#切换剧情与恢复点)。
 
