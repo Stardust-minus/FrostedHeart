@@ -97,3 +97,7 @@ capacity eviction, invalidation, failure and rollback. Two real-level cases exer
 `./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedheart_world_items -PgameTestDirectory=build/world-items-gametest`。
 覆盖雪袋的拖拽、合成取出、数字键、槽位对象替换、放置事件与客户端菜单雪量同步，雪铲中途损坏，衣柜两个半格的破坏（含创造模式）、关闭菜单与存盘标记，
 双层压实雪台阶、施肥耕地、火药桶炸潜影盒的掉落，好奇心 Boss 被岩浆击杀的结算，以及植物枯死对下方方块的影响。界面操作需客户端验收。
+
+玩家报告过的问题用命名空间 `frostedheart_reported_issues` 复查，每个用例的注释写明 TheWinterRescue 的 issue 编号：
+`./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedheart_reported_issues -PgameTestDirectory=build/reported-issues-gametest`。
+覆盖可可豆受冻后的朝向、Tetra 暴击后原木仍可继续砍，以及专用服务端右键村民打开交易菜单。暴击分别发生在挥斧开始、挥斧结束和一击即碎时，三种都用镶绿宝石的 Tetra 斧走真实的挖掘流程。TreeChop 不在 GameTest 运行环境中，用例以监听器代替：取消破坏并留下原木，同一刻的第二次破坏不取消，对应 `preventChopRecursion`。

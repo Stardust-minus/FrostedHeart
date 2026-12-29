@@ -117,6 +117,7 @@
     "stoneage.ExampleModMixin",
     "supplementaries.LiquidBlockInteractionMixin_HotSpring",
     "supplementaries.StructureLocatorMixin_AsyncChunks",
+    "tetra.CritEffectMixin",
     "tetra.MixinToolbeltInventory",
     "tetra.ConfigSchematicMixin_StrataDrill"
   ],
@@ -169,6 +170,7 @@
     "client.stratadrill.ItemInHandRendererMixin_StrataDrill",
     "create.MixinOpenConfigButtonHandler",
     "ftb.MixinCTeamManager",
+    "minecraft.accessors.NewChatGuiAccessor",
     "minecraft.fix.ConnectionMixin_ShowReason",
     "minecraft.water.LocalPlayerMixin",
     "oculus.IrisRenderingPipelineAccess"

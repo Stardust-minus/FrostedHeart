@@ -114,9 +114,9 @@ public class RubbingTool extends FRBaseItem{
             tooltip.add(Lang.translateTooltip("rubbing.points.hint").withStyle(ChatFormatting.YELLOW));
         }
         UUID team = getTeam(stack);
-        if (team != null) tooltip.add(Component.literal("队伍: " + team).withStyle(ChatFormatting.GRAY));
+        if (team != null) tooltip.add(Lang.translateTooltip("rubbing.team", team.toString()).withStyle(ChatFormatting.GRAY));
         else if (hasResearch(stack) || points > 0)
-            tooltip.add(Component.literal(points > 0 ? "旧工具点数来源队伍未知，无法取点或提交" : "请在绘图桌重新绑定研究与队伍")
+            tooltip.add(Lang.translateTooltip(points > 0 ? "rubbing.team.unknown" : "rubbing.team.rebind")
                     .withStyle(ChatFormatting.YELLOW));
         super.appendHoverText(stack, worldIn, tooltip, flagIn);
 

@@ -76,6 +76,9 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.FarmBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.DirectionProperty;
+import net.minecraft.world.level.block.state.properties.Property;
 import net.minecraft.world.level.dimension.BuiltinDimensionTypes;
 import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.common.util.LazyOptional;
@@ -189,6 +192,26 @@ public class ClimateCommonEvents {
     // worst pattern it gets doubled
 
     /**
+     * Returns the state a plant falls back to when the cold undoes its growth.
+     *
+     * <p>Only growth is undone. The facing and the waterlogged flag describe how the plant is placed:
+     * a cocoa pod reset to the default facing turns away from its log and drops off.</p>
+     */
+    static BlockState withoutGrowth(BlockState state) {
+        BlockState reset = state.getBlock().defaultBlockState();
+        for (Property<?> property : state.getProperties()) {
+            if (property instanceof DirectionProperty || property == BlockStateProperties.WATERLOGGED)
+                reset = copyProperty(state, reset, property);
+        }
+        return reset;
+    }
+
+    private static <T extends Comparable<T>> BlockState copyProperty(
+            BlockState from, BlockState to, Property<T> property) {
+        return to.setValue(property, from.getValue(property));
+    }
+
+    /**
      * Controls the growth of crops based on the temperature.
      */
     @SubscribeEvent
@@ -244,8 +267,9 @@ public class ClimateCommonEvents {
                 }
             } else if (status.canSurvive()) {
                 if (event.getLevel().getRandom().nextInt(3) == 0) {
-                    if (state.is(crop) && state != crop.defaultBlockState())
-                        event.getLevel().setBlock(event.getPos(), crop.defaultBlockState(), 2);
+                    BlockState reset = withoutGrowth(state);
+                    if (state != reset)
+                        event.getLevel().setBlock(event.getPos(), reset, 2);
                 }
             } else if (status.willDie()) {
                 event.setResult(Event.Result.DENY);
@@ -504,8 +528,9 @@ public class ClimateCommonEvents {
                 }
             } else if (status.canSurvive()) {
                 if (event.getLevel().getRandom().nextInt(3) == 0) {
-                    if (state.is(crop) && state != crop.defaultBlockState())
-                        event.getLevel().setBlock(event.getPos(), crop.defaultBlockState(), 2);
+                    BlockState reset = withoutGrowth(state);
+                    if (state != reset)
+                        event.getLevel().setBlock(event.getPos(), reset, 2);
                 }
             } else if (status.willDie()) {
                 if (level.getBlockState(pos.below()).is(Blocks.FARMLAND)) {
