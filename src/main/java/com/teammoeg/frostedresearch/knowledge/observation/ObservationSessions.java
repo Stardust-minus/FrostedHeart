@@ -93,7 +93,7 @@ public final class ObservationSessions {
                 cancel(player, "interrupted");
                 return;
             }
-        } else if (player.level().getBlockState(block).isAir() || !player.canReach(block, 1)) {
+        } else if (!player.canReach(block, 1) || player.level().getBlockState(block).isAir()) {
             cancel(player, "interrupted");
             return;
         }

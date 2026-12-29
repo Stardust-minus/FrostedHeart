@@ -31,6 +31,7 @@ import com.teammoeg.frostedheart.bootstrap.common.ToolCompat;
 import com.teammoeg.frostedheart.bootstrap.reference.FHArmorMaterial;
 import com.teammoeg.frostedheart.bootstrap.reference.FHTags;
 import com.teammoeg.frostedheart.content.climate.player.PlayerTemperatureData.BodyPart;
+import com.teammoeg.frostedheart.content.scenario.runner.ScenarioConductor;
 import com.teammoeg.frostedheart.content.steamenergy.HeatStatContainer;
 import com.teammoeg.frostedheart.content.ui.waypoint.network.WaypointSyncAllPacket;
 import com.teammoeg.frostedheart.content.utility.DeathInventoryData;
@@ -310,6 +311,7 @@ public class FHCommonEvents {
 		CUtils.clonePlayerCapability(FHCapabilities.WANTED_FOOD.capability(), ev.getOriginal(), ev.getEntity());
 		// CUtils.clonePlayerCapability(FHCapabilities.ENERGY,ev.getOriginal(),ev.getEntity());
 		CUtils.clonePlayerCapability(FHCapabilities.SCENARIO, ev.getOriginal(), ev.getEntity());
+		FHCapabilities.SCENARIO.getCapability(ev.getEntity()).ifPresent(ScenarioConductor::adoptStories);
 		CUtils.clonePlayerCapability(FHCapabilities.WAYPOINT, ev.getOriginal(), ev.getEntity());
 		//System.out.println(LazyOptional.empty());
 		//System.out.println(FHCapabilities.PLAYER_TEMP.getCapability(ev.getOriginal()));

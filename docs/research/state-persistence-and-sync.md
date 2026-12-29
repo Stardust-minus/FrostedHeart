@@ -235,6 +235,8 @@ Login/reload sends definitions before progress:
 3. `FHResearchSyncEndPacket` (`research_sync_end`) validates the complete staged candidate, atomically replaces/reindexes it only on success, and notifies definition listeners;
 4. `FHResearchDataSyncPacket` (`research_data`) sends the string-keyed full team mirror.
 
+The client of a singleplayer or LAN host shares the static catalogue with the server in the same JVM. `FHResearch.acceptSyncedCatalog` validates the staged definitions there but keeps the server's catalogue. Installing another one would call `ResearchHooks.reload` and drop the kill and advancement listeners of every active research.
+
 This ordering ensures UI definitions are complete before state is applied. Team/network meaning itself no longer depends on definition ordering.
 
 ## Runtime Packets

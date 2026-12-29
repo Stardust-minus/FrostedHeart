@@ -18,7 +18,7 @@ import static com.teammoeg.frostedheart.content.scenario.objectives.ObjectiveReg
 
 /** Per-player graph state. Only eligible objectives and visible rows enter the client snapshot. */
 public final class ObjectiveManager {
-    private final ScenarioConductor conductor;
+    private ScenarioConductor conductor;
     private CompoundTag data = new CompoundTag();
     private final Map<String, Instance> running = new TreeMap<>();
     private final Set<String> stories = new LinkedHashSet<>();
@@ -105,6 +105,9 @@ public final class ObjectiveManager {
     }
 
     public ObjectiveManager(ScenarioConductor conductor) { this.conductor = conductor; }
+
+    /** The conductor changes when the player entity is replaced on respawn. */
+    public void bind(ScenarioConductor conductor) { this.conductor = conductor; }
 
     /** Resolve the current binding on each access so switching teams never leaves an old writable view. */
     public ObjectiveVariables variables(String id, ObjectiveVariables personal) {

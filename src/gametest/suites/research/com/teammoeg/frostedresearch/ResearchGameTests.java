@@ -335,6 +335,12 @@ public final class ResearchGameTests {
             helper.assertTrue(ResearchHooks.getTickClues().size() == 1,
                     "activating one team must add its scoped advancement listener");
 
+            receiveCatalogueAsLocalClient();
+            helper.assertTrue(ResearchHooks.getKillClues().size() == 2 && ResearchHooks.getTickClues().size() == 1,
+                    "the host client's catalogue sync must not drop the server's active listeners");
+            helper.assertTrue(FHResearch.getResearch("listener_lifecycle") == listeners,
+                    "the host client must keep using the server's catalogue");
+
             verifyRubbingTeamBinding(helper, owner, otherTeam, listeners);
 
             Clue teamKill = clue(listeners, "team-kill");
@@ -431,6 +437,17 @@ public final class ResearchGameTests {
                 throw new IllegalStateException("Could not restore the GameTest catalogue", e);
             }
         }
+    }
+
+    /** Singleplayer and LAN hosts run the client packet handlers in the server's JVM. */
+    private static void receiveCatalogueAsLocalClient() {
+        FHResearch.initFromRegistry(FHResearch.save(new CompoundTag()));
+        for (Research research : FHResearch.getAllResearch()) {
+            Research copy = Research.CODEC.encodeStart(net.minecraft.nbt.NbtOps.INSTANCE, research)
+                    .flatMap(tag -> Research.CODEC.parse(net.minecraft.nbt.NbtOps.INSTANCE, tag)).result().orElseThrow();
+            FHResearch.readOne(research.getId(), copy);
+        }
+        if (!FHResearch.acceptSyncedCatalog()) throw new IllegalStateException("the synced catalogue was rejected");
     }
 
     private static Clue clue(Research research, String nonce) {

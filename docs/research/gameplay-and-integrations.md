@@ -264,7 +264,7 @@ The valid names are `/research edit true` or `/frostedheart research edit true`;
 |---|---|---|
 | JEI | plugin UID `frostedresearch:jei_plugin` | hides locked recipes/categories, supplies research info and tooltips, resyncs on relevant effect progress |
 | FTB Quests | reward type `frostedheart:insight` | claiming directly adds insight to the player's team |
-| FTB Teams | Chorda team backend | Chorda's event bridge is the sole contract for join, leave, creation/deletion, ownership transfer, data transfer, and `PlayerTeamChangedEvent`; Frosted Research has no duplicate FTB event registration |
+| FTB Teams | Chorda team backend | Chorda's event bridge is the sole contract for join, leave, creation/deletion, ownership transfer, data transfer, and `PlayerTeamChangedEvent`; Frosted Research has no duplicate FTB event registration. Creating or deleting an FTB server team transfers nothing. `PlayerTeamChangedEvent` is posted only for online players |
 | Tetra | crafting requirement `frostedheart:research` | JSON field `research`; calls `ResearchDataAPI.isResearchComplete` |
 | Create | calculator, stress registration, mechanical-crafting mixins | required by the product; produces points and gates owner-team recipes |
 | Immersive Engineering | event/mixin hooks | required by the product; gates player/team multiblock formation and owner-team assembler recipes |
