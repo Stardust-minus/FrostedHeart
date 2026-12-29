@@ -39,6 +39,7 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import java.lang.management.ManagementFactory;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -399,6 +400,37 @@ public final class ServerTickCostGameTests {
         for (int count : visits.values()) {
             helper.assertTrue(count == 1, "A chunk must be visited once per cycle, got " + count);
         }
+        helper.succeed();
+    }
+
+    @GameTest(template = "phase0a_empty", batch = "tick_save_sweep_changes", timeoutTicks = 40)
+    public static void saveSweepFollowsLoadedAndUnloadedChunks(GameTestHelper helper) {
+        Long2ObjectLinkedOpenHashMap<ChunkHolder> all = new Long2ObjectLinkedOpenHashMap<>();
+        for (ChunkHolder holder : helper.getLevel().getChunkSource().chunkMap.getChunks()) {
+            all.put(holder.getPos().toLong(), holder);
+        }
+        ChunkSaveSweep sweep = new ChunkSaveSweep();
+        Set<ChunkHolder> visited = new HashSet<>();
+        Long2ObjectLinkedOpenHashMap<ChunkHolder> loaded = all.clone();
+        ChunkHolder late = loaded.removeLast();
+        sweep.begin(loaded).forEachRemaining(visited::add);
+        // The map is replaced by a changed copy, as ChunkMap does when chunks load and unload.
+        Set<ChunkHolder> unloaded = new HashSet<>();
+        loaded = loaded.clone();
+        while (loaded.size() > all.size() / 2) {
+            unloaded.add(loaded.removeFirst());
+        }
+        unloaded.removeAll(visited);
+        loaded.put(late.getPos().toLong(), late);
+        for (int call = 1; call < ChunkSaveSweep.SWEEPS_PER_CYCLE; call++) {
+            sweep.begin(loaded).forEachRemaining(visited::add);
+        }
+        helper.assertTrue(!unloaded.isEmpty() && Collections.disjoint(visited, unloaded),
+                "A chunk unloaded during a cycle must not be visited");
+        for (int call = 0; call < ChunkSaveSweep.SWEEPS_PER_CYCLE; call++) {
+            sweep.begin(loaded).forEachRemaining(visited::add);
+        }
+        helper.assertTrue(visited.containsAll(loaded.values()), "The next cycle must visit every loaded chunk");
         helper.succeed();
     }
 
