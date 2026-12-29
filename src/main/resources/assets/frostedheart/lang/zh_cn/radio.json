@@ -23,6 +23,7 @@
   "gui.frostedheart.radio.purchase_error.space": "背包空间不足",
   "gui.frostedheart.radio.airdrop.queued": "补给已加入待空投队列。",
   "gui.frostedheart.radio.airdrop.blocked": "周围3区块内没有本队或无主投放区，空投继续等待。",
+  "gui.frostedheart.radio.airdrop.no_sky": "所在维度有顶，空投无法降落，回到露天的维度后继续投放。",
   "gui.frostedheart.radio.airdrop.dispatched": "空投已投放，预计在区块（%s，%s）附近降落。",
   "entity.frostedheart.supply_airdrop": "补给空投箱",
   "commands.frostedheart.airdrop.spawned": "已在 %s，%s，%s 投放测试空投（面包×8、火把×16、铁锭×12）。",
