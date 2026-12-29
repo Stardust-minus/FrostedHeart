@@ -184,6 +184,26 @@ public final class DrinkContainerGameTests {
         helper.succeed();
     }
 
+    /** Drinking one of several stacked bottles must hand back a glass bottle, as drinking a single one does. */
+    @GameTest(template = "phase0a_empty", timeoutTicks = 40)
+    public static void stackedBottlesReturnGlass(GameTestHelper helper) {
+        for (int count = 1; count <= 3; count++) {
+            ServerPlayer player = player(helper);
+            ItemStack bottles = filled(new ItemStack(FHItems.fluid_bottle.get()), new FluidStack(Fluids.WATER, 250));
+            bottles.setCount(count);
+            player.setItemInHand(InteractionHand.MAIN_HAND, bottles);
+            player.setItemInHand(InteractionHand.MAIN_HAND, bottles.finishUsingItem(helper.getLevel(), player));
+            var items = player.getInventory().items;
+            int glass = items.stream().filter(s -> s.is(Items.GLASS_BOTTLE)).mapToInt(ItemStack::getCount).sum();
+            int full = items.stream().filter(s -> s.is(FHItems.fluid_bottle.get()) && DrinkContainerItem.isDrinkable(s))
+                    .mapToInt(ItemStack::getCount).sum();
+            int empty = items.stream().filter(s -> s.is(FHItems.fluid_bottle.get())).mapToInt(ItemStack::getCount).sum() - full;
+            helper.assertTrue(glass == 1 && full == count - 1 && empty == 0, "drinking one of " + count + " bottles left "
+                    + glass + " glass, " + full + " full and " + empty + " emptied fluid bottles");
+        }
+        helper.succeed();
+    }
+
     /** Uses the held item through the server's own right-click path, including Forge events. */
     private static ItemStack rightClick(GameTestHelper helper, ServerPlayer player, ItemStack stack, Block target) {
         helper.setBlock(TARGET.below(), Blocks.STONE);

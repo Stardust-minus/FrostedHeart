@@ -47,6 +47,7 @@ import com.teammoeg.chorda.util.CRegistryHelper;
 import com.teammoeg.frostedheart.bootstrap.reference.FHTags;
 
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.nbt.IntTag;
@@ -143,13 +144,16 @@ public class WantedFoodCapability implements NBTSerializable{
         this.eatenTimes = nbt.getInt(key_eatenTimes);
         this.lastGeneratedDay = nbt.getInt(key_lastGeneratedDay);
         for(Tag itemNBT : list){
-            wantedFoods.add(turnStringNBTToItem(itemNBT));
+            Item item = turnStringNBTToItem(itemNBT);
+            if (item != Items.AIR) {
+                wantedFoods.add(item);
+            }
         }
         foodsEaten.clear();
         ListTag eatenList = nbt.getList(key_foodsEaten, Tag.TAG_STRING);
         for(Tag itemNBT : eatenList){
             Item item = turnStringNBTToItem(itemNBT);
-            if (item != null) {//物品已不存在时跳过，避免空项污染候选池 / skip vanished items to avoid polluting the candidate pool
+            if (item != Items.AIR) {//物品已不存在时注册表返回空气，跳过以免污染候选池 / the registry returns air for vanished items, skip them to avoid polluting the candidate pool
                 foodsEaten.add(item);
             }
         }

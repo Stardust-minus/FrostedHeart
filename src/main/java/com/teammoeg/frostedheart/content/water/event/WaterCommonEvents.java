@@ -123,10 +123,23 @@ public class WaterCommonEvents {
 
     @SubscribeEvent
     public static void onPlayerLoggedInEvent(PlayerEvent.PlayerLoggedInEvent event) {
-        Player player = event.getEntity();
-        if (player instanceof ServerPlayer serverPlayer && !(player instanceof FakePlayer)) {
-            WaterLevelCapability.getCapability(serverPlayer).ifPresent(t -> FHNetwork.INSTANCE.sendPlayer(serverPlayer, new PlayerWaterLevelSyncPacket(t.getWaterLevel(), t.getWaterSaturationLevel(), t.getWaterExhaustionLevel())));
-            //CriteriaTriggerRegistry.GUIDE_BOOK_TRIGGER.trigger(player);
+        syncToNewClientPlayer(event);
+    }
+
+    /** 客户端在重生和换维度时会新建玩家，水分回到默认的满值，要等下一次耗水才会纠正。 */
+    @SubscribeEvent
+    public static void onPlayerRespawnEvent(PlayerEvent.PlayerRespawnEvent event) {
+        syncToNewClientPlayer(event);
+    }
+
+    @SubscribeEvent
+    public static void onPlayerChangedDimensionEvent(PlayerEvent.PlayerChangedDimensionEvent event) {
+        syncToNewClientPlayer(event);
+    }
+
+    private static void syncToNewClientPlayer(PlayerEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player && !(player instanceof FakePlayer)) {
+            WaterLevelCapability.syncToClient(player);
         }
     }
 /*
@@ -139,8 +152,19 @@ public class WaterCommonEvents {
     }*/
 
 
+    /**
+     * 每个玩家每 tick 结算一次口渴。
+     * <p>
+     * 这个方法以前没有区分阶段，开始和结束各执行一遍，现有手感是按两遍调出来的。改为只在结束阶段执行后，
+     * 会累加的量（移动耗水、恢复效果、回血及其消耗、和平难度恢复）一次结算两份；
+     * 第二遍本来就无效的量（受伤无敌时间内的缺水伤害、已经加上的虚弱和缓慢、同步包）只结算一份。
+     * <p>
+     * Settles thirst once per player tick. It used to run in both phases, so amounts that added up are now settled
+     * twice as large, while the second dehydration hit, effects and sync packet never had any effect and stay single.
+     */
     @SubscribeEvent
     public static void onPlayerTickEvent(TickEvent.PlayerTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return;
         Player player = event.player;
         Level level = player.level();
         if (!(player instanceof ServerPlayer)) return;
@@ -148,14 +172,13 @@ public class WaterCommonEvents {
         long tick = level.getGameTime();
         if (WaterLevelUtil.canPlayerAddWaterExhaustionLevel(player)) {
             if (tick % 40 == 0) {
-                player.getDeltaMovement();
                 if (player.onGround() || player.isInWater()) {
                     double x = player.getDeltaMovement().length();
                     if (x < 5) {
                         WaterLevelCapability.getCapability(player).ifPresent(dataW -> {
                             if (player.isSprinting()) {
-                                dataW.addExhaustion(player, (float) (x / 15));
-                            } else dataW.addExhaustion(player, (float) (x / 30));
+                                dataW.addExhaustion(player, (float) (x / 7.5));
+                            } else dataW.addExhaustion(player, (float) (x / 15));
                         });
                     }
                 }
@@ -166,7 +189,7 @@ public class WaterCommonEvents {
                 MobEffectInstance effectInstance1 = player.getEffect(FHMobEffects.WATER_RESTORING.get());
                 if (effectInstance1 != null) {
                     WaterLevelCapability.getCapability(player).ifPresent(data -> {
-                        data.restoreWater(player, 1);
+                        data.restoreWater(player, 2);
                     });
                 }
 
@@ -185,7 +208,9 @@ public class WaterCommonEvents {
             WaterLevelCapability.getCapability(player).ifPresent(data -> {
                 if (!player.isCreative()) {
                     data.punishment(player);
-                    // TODO: don't understand what this does.
+                    // Two rounds instead of one doubled one: the second must stop when the first
+                    // has healed the player fully or has used up the water it needs.
+                    data.award(player);
                     data.award(player);
                 }
             });
@@ -194,7 +219,7 @@ public class WaterCommonEvents {
         if (tick % 60 == 0 && !(player instanceof FakePlayer)) {
             if (level.getDifficulty() == Difficulty.PEACEFUL) {
                 WaterLevelCapability.getCapability(player).ifPresent(data -> {
-                    data.restoreWater(player, 2);
+                    data.restoreWater(player, 4);
                 });
             }
         }

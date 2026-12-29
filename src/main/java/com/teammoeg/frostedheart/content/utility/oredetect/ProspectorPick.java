@@ -55,18 +55,19 @@ public class ProspectorPick extends FHLeveledTool {
             int x = blockpos.getX();
             int y = blockpos.getY();
             int z = blockpos.getZ();
+            // The stack is empty once its last use breaks it.
+            final float corr = getCorrectness(is);
+            final int hrange = getHorizonalRange(is);
+            final int vrange = getVerticalRange(is);
             is.hurtAndBreak(1, player, (player2) -> player2.broadcastBreakEvent(h));
             if (!world.isClientSide) {
                 Random rnd = new Random(BlockPos.asLong(x, y, z) ^ 0xf64128086dd425ffL);//randomize
                 //This is predictable, but not any big problem. Cheaters can use x-ray or other things rather then hacking in this.
-                float corr = getCorrectness(is);
                 if (rnd.nextInt((int) (10 * corr)) != 0) {//mistaken rate 10%
                     BlockPos.MutableBlockPos mutable = new BlockPos.MutableBlockPos(x, y, z);
                     BlockState ore;
                     HashMap<String, Integer> founded = new HashMap<>();
                     int rseed = 0;
-                    int hrange = getHorizonalRange(is);
-                    int vrange = getVerticalRange(is);
                     for (int x2 = -hrange; x2 < hrange; x2++)
                         for (int y2 = -vrange; y2 < vrange; y2++)
                             for (int z2 = -hrange; z2 < hrange; z2++) {
@@ -87,10 +88,10 @@ public class ProspectorPick extends FHLeveledTool {
                         int count = 0;
                         for (Map.Entry<String, Integer> me : founded.entrySet()) {
                             rseed -= me.getValue();
-                            if (rseed <= 0) {
+                            if (rseed < 0) {
                                 ore_name = me.getKey();
                                 count = me.getValue();
-
+                                break;
                             }
                         }
                         if (ore_name != null) {

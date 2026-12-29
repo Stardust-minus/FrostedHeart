@@ -23,6 +23,7 @@ import com.teammoeg.chorda.menu.DummyMenuProvider;
 import com.teammoeg.chorda.network.CMessage;
 import com.teammoeg.frostedheart.content.climate.block.ClothesInventoryMenu;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.network.NetworkEvent;
 import net.minecraftforge.network.NetworkHooks;
@@ -56,8 +57,12 @@ public class FHServerBoundUpdateSledState implements CMessage {
 
     @Override
     public void handle(Supplier<NetworkEvent.Context> context) {
-        if (context.get().getSender().getVehicle() instanceof SledEntity sled) {
-            sled.setSyncedMovement(this.clientDx, this.clientDy, this.clientDx);
-        }
+        context.get().enqueueWork(() -> {
+            ServerPlayer player = context.get().getSender();
+            if (player != null && player.getVehicle() instanceof SledEntity sled) {
+                sled.setSyncedMovement(this.clientDx, this.clientDy, this.clientDz);
+            }
+        });
+        context.get().setPacketHandled(true);
     }
 }
