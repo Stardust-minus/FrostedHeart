@@ -607,24 +607,30 @@ public class WarehouseInterfaceBlockEntity extends CBlockEntity implements CTick
         }
     }
 
+    /** Stops listening to the town. The binding and the stored items stay with the block. */
+    private void detachFromTown() {
+        unregisterTopologyListener();
+        if (watcher != null) {
+            watcher.reset();
+            watcher = null;
+        }
+        transferBudget.reset();
+    }
+
+    /** Town events must not reach a device in an unloaded chunk: its block updates would load the chunk again. */
+    @Override
+    public void onUnloaded() {
+        detachFromTown();
+        super.onUnloaded();
+    }
+
     @Override
     public void onRemoved() {
         if (level != null && !level.isClientSide) {
-            unregisterTopologyListener();
-            if (level.getBlockState(worldPosition).getBlock() instanceof WarehouseInterfaceBlock) {
-                // 区块卸载：只清理 Watcher，保留绑定和库存（库存随方块保存）
-                if (watcher != null) {
-                    watcher.reset();
-                    watcher = null;
-                }
-                transferBudget.reset();
-            } else {
+            detachFromTown();
+            if (!(level.getBlockState(worldPosition).getBlock() instanceof WarehouseInterfaceBlock)) {
                 // 方块被破坏：完整清理，包括掉落物品
-                if (watcher != null) {
-                    watcher.reset();
-                    watcher = null;
-                }
-                clearBinding(); // 注意 clearBinding 中也会 reset watcher，但此时已为 null，安全
+                clearBinding();
                 // 掉落物品
                 for (int slot = 0; slot < SLOT_COUNT; slot++) {
                     ItemStack stack = inventory.getStackInSlot(slot);

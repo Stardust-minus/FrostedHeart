@@ -828,7 +828,9 @@ public class TeamTownData implements com.teammoeg.chorda.dataholders.PersistentC
             ResourceKey<Level> authoritativeTownDimension
     ) {
         Objects.requireNonNull(parameters, "parameters");
-        if (warehouseTopologyRefreshInProgress) {
+        // Stock notices arrive before their transaction ends, when a changed warehouse size cannot be stored yet.
+        // The topology stays dirty and the next town update applies it.
+        if (warehouseTopologyRefreshInProgress || warehouseTopologyInitialized && resources.isInTransaction()) {
             return appliedWarehouseTopology;
         }
         if (warehouseTopologyInitialized

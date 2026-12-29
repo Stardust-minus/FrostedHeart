@@ -357,22 +357,28 @@ public class WarehouseLevelEmitterBlockEntity extends CBlockEntity implements IW
         }
     }
 
+    /** Stops listening to the town and keeps the binding; {@link #onLoad} subscribes again. */
+    private void detachFromTown() {
+        unregisterTopologyListener();
+        if (watcher != null) {
+            watcher.reset();
+            watcher = null;
+        }
+    }
+
+    /** Town events must not reach a device in an unloaded chunk: its block updates would load the chunk again. */
+    @Override
+    public void onUnloaded() {
+        detachFromTown();
+        super.onUnloaded();
+    }
+
     @Override
     public void onRemoved() {
         if (level != null && !level.isClientSide) {
-            unregisterTopologyListener();
-            if (level.getBlockState(worldPosition).getBlock() instanceof WarehouseLevelEmitterBlock) {
-                // 区块卸载：仅释放 Watcher，保留绑定，onLoad 会重建
-                if (watcher != null) {
-                    watcher.reset();
-                    watcher = null;
-                }
-            } else {
+            detachFromTown();
+            if (!(level.getBlockState(worldPosition).getBlock() instanceof WarehouseLevelEmitterBlock)) {
                 // 方块被破坏或替换：彻底清理
-                if (watcher != null) {
-                    watcher.reset();
-                    watcher = null;
-                }
                 townProvider = null;
                 connectionStatus = STATUS_UNBOUND;
                 setEmitterOn(false, 0);
