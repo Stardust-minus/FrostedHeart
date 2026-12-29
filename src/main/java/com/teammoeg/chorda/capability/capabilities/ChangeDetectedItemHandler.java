@@ -156,6 +156,8 @@ public class ChangeDetectedItemHandler implements IItemHandler,IItemHandlerModif
 	public void setStackInSlot(int slot, @NotNull ItemStack stack) {
 		if(handler instanceof IItemHandlerModifiable im) {
 			im.setStackInSlot(slot, stack);
+			// Menu slots write through this method, not through insertItem.
+			onContentsChanged(slot);
 		}else
 			throw new UnsupportedOperationException(handler+" does not implemented IItemHandlerModifiable!");
 			
