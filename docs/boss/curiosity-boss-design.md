@@ -220,6 +220,8 @@ MinecraftGameplayFields.remove(level, coldFieldKey);
 - **打火石/火焰弹右键可直接点燃核心**（`mobInteract` 实现：原版 1.20.1 的
   FlintAndSteelItem/FireChargeItem 没有 interactLivingEntity，右键实体本无效果）。
 - 点燃后进入燃烧过程（实体着火，约 3s 内燃尽死亡）——「用火燃烧就会消散」。
+- 岩浆等高伤害火源约 2s 就会打空 HP，早于燃尽计时。`CuriosityEntity.die` 把 EXPOSED 阶段的火系致死
+  同样按 DISPERSED 结算。`/kill`、虚空等其他死因只恢复场地方块和冷场，不发奖励。
 - 核心静止不反击，但迷宫内冷场仍生效，玩家要在失温前找到并烧掉它。
 - 60s 内未击杀 → BURROW。
 

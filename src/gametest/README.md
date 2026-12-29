@@ -79,3 +79,8 @@ capacity eviction, invalidation, failure and rollback. Two real-level cases exer
 覆盖生长增产记账、成熟后施肥、预览、NBT 恢复、重置清理、多层根部及 Create 公共破坏掉落路径。行为与验证边界见[作物肥料](../../docs/climate/crop-fertilization.md)。
 
 独立栽培橡树原型验证使用 `frostedheart_cultivated_oak` 命名空间；配置、试用方式和验证范围见[栽培橡树](../../docs/climate/cultivated-oak.md)。
+
+物品守恒与方块掉落回归使用命名空间 `frostedheart_world_items`：
+`./gradlew --offline runGameTestServer -PgameTestNamespaces=frostedheart_world_items -PgameTestDirectory=build/world-items-gametest`。
+覆盖雪袋的拖拽、合成取出、数字键、槽位对象替换与放置事件，雪铲中途损坏，衣柜两个半格的破坏、关闭菜单与存盘标记，
+双层压实雪台阶、施肥耕地、火药桶炸潜影盒的掉落，好奇心 Boss 被岩浆击杀的结算，以及植物枯死对下方方块的影响。界面操作需客户端验收。

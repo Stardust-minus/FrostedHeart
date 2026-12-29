@@ -71,6 +71,14 @@ public class FertilizedFarmlandBlock extends FarmBlock {
 		pEntity.causeFallDamage(pFallDistance, 1.0F, pEntity.damageSources().fall());
 	}
 
+	/** FarmBlock would call its own turnToDirt here, which leaves plain dirt and loses the fertilizer. */
+	@Override
+	public void tick(BlockState pState, ServerLevel pLevel, BlockPos pPos, RandomSource pRandom) {
+		if (!pState.canSurvive(pLevel, pPos)) {
+			turnToDirt(null, pState, pLevel, pPos);
+		}
+	}
+
 	/**
 	 * Performs a random tick on a block.
 	 */

@@ -29,6 +29,7 @@ import com.teammoeg.frostedheart.bootstrap.common.FHBlockEntityTypes;
 import lombok.Getter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -224,11 +225,12 @@ public class GunpowderBarrelBlock extends CBlock implements ProperWaterloggedBlo
                 }
                 // 尝试破坏方块
                 if (state.getDestroySpeed(level, pos1) < 0) continue;
-                level.removeBlock(pos1, false);
+                // 先结算掉落再移除方块，否则潜影盒等只存在方块实体里的内容会丢失
                 drops.addAll(state.getDrops((new LootParams.Builder(sl))
                         .withParameter(LootContextParams.ORIGIN, Vec3.atCenterOf(pos1))
                         .withParameter(LootContextParams.TOOL, tool)
                         .withOptionalParameter(LootContextParams.BLOCK_ENTITY, level.getBlockEntity(pos1))));
+                level.removeBlock(pos1, false);
                 exp += state.getExpDrop(level, level.getRandom(), pos1, fortuneLevel, 0);
             }
             // 掉落物品和经验
@@ -246,17 +248,23 @@ public class GunpowderBarrelBlock extends CBlock implements ProperWaterloggedBlo
     public void onLand(Level pLevel, BlockPos pPos, BlockState pState, BlockState pReplaceableState, FallingBlockEntity pFallingBlock) {
         var data = pFallingBlock.blockData;
         if (pLevel instanceof ServerLevel level && data != null && pState.getBlock() instanceof GunpowderBarrelBlock) {
-            explode(pLevel, pPos, data.getInt(RANGE), data.getInt(FORTUNE), !data.getBoolean(SAFE_EXPLODE), true, CUtils.getEntity(level, data.getUUID("owner")));
+            explode(pLevel, pPos, data.getInt(RANGE), data.getInt(FORTUNE), !data.getBoolean(SAFE_EXPLODE), true, fallingOwner(level, data));
             return;
         }
         explode(pLevel, pPos, null);
+    }
+
+    /** 炸药桶不一定有主人（例如蓝图大炮放置的），没有时不能读取 UUID */
+    @Nullable
+    private static Entity fallingOwner(ServerLevel level, CompoundTag data) {
+        return data.hasUUID("owner") ? CUtils.getEntity(level, data.getUUID("owner")) : null;
     }
 
     @Override
     public void onBrokenAfterFall(Level pLevel, BlockPos pPos, FallingBlockEntity pFallingBlock) {
         var data = pFallingBlock.blockData;
         if (pLevel instanceof ServerLevel level && data != null && pFallingBlock.getBlockState().getBlock() instanceof GunpowderBarrelBlock) {
-            explode(pLevel, pPos, data.getInt(RANGE), data.getInt(FORTUNE), !data.getBoolean(SAFE_EXPLODE), true, CUtils.getEntity(level, data.getUUID("owner")));
+            explode(pLevel, pPos, data.getInt(RANGE), data.getInt(FORTUNE), !data.getBoolean(SAFE_EXPLODE), true, fallingOwner(level, data));
             return;
         }
         explode(pLevel, pPos, null);
