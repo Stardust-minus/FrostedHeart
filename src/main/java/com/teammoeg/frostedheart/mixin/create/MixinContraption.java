@@ -74,18 +74,18 @@ public abstract class MixinContraption implements ISpeedContraption {
 
         if (sc < 20480)
             if (!blockState.getBlockSupportShape(world, targetPos).isEmpty() && blockState.getDestroySpeed(world, targetPos) != -1) {
-                if (targetPos.getY() == 0)
-                    targetPos = targetPos.above();
-                if (!state.getBlockSupportShape(world, targetPos).isEmpty()) {
-                    world.levelEvent(2001, targetPos, Block.getId(blockState));
-                    world.setBlock(targetPos, state, 3 | Block.UPDATE_MOVE_BY_PISTON);
-                    if (!blockState.requiresCorrectToolForDrops())
-                        Block.dropResources(blockState, world, targetPos, null);
-                } else {
+                if (state.getBlockSupportShape(world, targetPos).isEmpty()) {
                     world.levelEvent(2001, targetPos, Block.getId(state));
                     Block.dropResources(state, world, targetPos, null);
+                    return true;
                 }
-                return true;
+                // Clear the way here, without free mining, and let Create place the block itself:
+                // only its own path restores the contents of chests and other block entities.
+                world.levelEvent(2001, targetPos, Block.getId(blockState));
+                if (!blockState.requiresCorrectToolForDrops())
+                    Block.dropResources(blockState, world, targetPos, null);
+                world.setBlock(targetPos, blockState.getFluidState().createLegacyBlock(),
+                        Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_MOVE_BY_PISTON);
             }
         return false;
     }
