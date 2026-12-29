@@ -22,7 +22,10 @@ package com.teammoeg.frostedheart.infrastructure.command;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.teammoeg.chorda.dataholders.team.CTeamDataManager;
+import com.teammoeg.frostedheart.FHNetwork;
 import com.teammoeg.frostedheart.content.town.TeamTown;
+import com.teammoeg.frostedheart.content.town.network.TownDemandPacket;
 import com.teammoeg.frostedheart.content.town.resource.TownDemand;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -63,6 +66,9 @@ final class TownDemandCommand {
             }
             rules.set(demand, ids);
         }
+        // The Mayor's Seal shows the same rules, so teammates need the change just as after an edit there.
+        if (input != null) CTeamDataManager.get(source.getPlayerOrException())
+                .sendToOnline(FHNetwork.INSTANCE, new TownDemandPacket(demand, rules.order(demand)));
         source.sendSuccess(() -> Component.literal(demand.id() + " " +
                 rules.order(demand).map(Object::toString).orElse("默认")), false);
         return 1;
