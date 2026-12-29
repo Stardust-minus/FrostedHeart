@@ -35,7 +35,7 @@ flowchart LR
 
 网络合同和带宽测量由[数据生命周期与集成](data-lifecycle-and-integration.md#network-and-consumers)维护。固定场去重、窗口重叠和8MiB计量显示缓存属于派生数据优化，不决定真实温度是否存在；缓存miss会重发。
 
-解析场合成按目标列取覆盖气候。同一高度、同一群系里的屋檐和露天可有不同的自然背景。正在交换的发布稍后重读，已关闭的发布可以立即更新为休眠材料与解析场画面。
+解析场合成按目标列取覆盖气候。同一高度、同一群系里的屋檐和露天可有不同的自然背景。`InfraredCapture`对每个Brick只读一次维度和群系项，气候直接取本次请求已经准备好的`InfraredNaturalClimate`，各项相加的顺序与`WorldTemperature.naturalAir`相同，结果逐位一致。正在交换的发布稍后重读，已关闭的发布可以立即更新为休眠材料与解析场画面。
 
 ## 自然温度底色
 

@@ -22,6 +22,7 @@ package com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft;
 import static com.teammoeg.frostedheart.content.climate.thermal.runtime.minecraft.MinecraftThermalInput.MAX_PUBLICATION_AGE_TICKS;
 
 import com.teammoeg.frostedheart.content.climate.ClimateCover;
+import com.teammoeg.frostedheart.content.climate.ClimateCoverChunk;
 import com.teammoeg.frostedheart.content.climate.WorldTemperature;
 import com.teammoeg.frostedheart.content.climate.gamedata.climate.WorldClimate;
 import com.teammoeg.frostedheart.content.climate.network.InfraredBrickCodec;
@@ -89,6 +90,7 @@ final class InfraredCapture implements AutoCloseable {
     private final boolean[] loadedNeighbors = new boolean[9];
     private boolean neighborsReady;
     private ServerLevel level;
+    private InfraredNaturalClimate naturalClimate;
     private int originX;
     private int originY;
     private int originZ;
@@ -140,7 +142,7 @@ final class InfraredCapture implements AutoCloseable {
         int networkBits = com.teammoeg.frostedheart.infrastructure.config.FHConfig.SERVER.CLIMATE.infraredNetworkBits.get();
         // A different width requires a full refresh, including unchanged stored materials.
         generation = (generation << 2) | InfraredBrickCodec.widthTag(networkBits);
-        InfraredNaturalClimate natural = naturalClimate(cx, cz);
+        InfraredNaturalClimate natural = naturalClimate = captureNaturalClimate(cx, cz);
         originX = (cx - 4) * 16;
         originY = (cy - 4) * 16;
         originZ = (cz - 4) * 16;
@@ -298,11 +300,12 @@ final class InfraredCapture implements AutoCloseable {
             fields.clear();
             brickFields.clear();
             level = null;
+            naturalClimate = null;
             payload.reset();
         }
     }
 
-    private InfraredNaturalClimate naturalClimate(int cx, int cz) {
+    private InfraredNaturalClimate captureNaturalClimate(int cx, int cz) {
         int limit = ClimateCover.limit();
         int levels = limit + 1;
         WorldClimate climate = WorldClimate.getCapability(level).resolve().orElse(null);
@@ -567,6 +570,9 @@ final class InfraredCapture implements AutoCloseable {
             }
         }
         if (compose) {
+            // Dimension and biome part of the natural temperature. One value holds for the whole brick.
+            float naturalBase = Float.NaN;
+            boolean naturalKnown = false;
             for (int block = 0; block < 64; block++) {
                 int px = x + (block & 3);
                 int py = y + (block >>> 4);
@@ -579,11 +585,18 @@ final class InfraredCapture implements AutoCloseable {
                 if (analyticSample.present()) {
                     boolean needsNatural = analyticSample.requiresNatural()
                             || (!Double.isFinite(temperature) && analyticSample.requiresBase());
-                    if (needsNatural && !neighborsReady) {
-                        prepareNeighbors(x >> 4, z >> 4);
+                    if (needsNatural && !naturalKnown) {
+                        naturalKnown = true;
+                        if (!neighborsReady) {
+                            prepareNeighbors(x >> 4, z >> 4);
+                        }
+                        if (hasBiomeNeighbors(x + 2, z + 2)) {
+                            naturalBase = WorldTemperature.dimension(level)
+                                    + WorldTemperature.naturalBiome(level, position.set(x, y, z));
+                        }
                     }
-                    if (!needsNatural || hasBiomeNeighbors((px & ~3) + 2, (pz & ~3) + 2)) {
-                        double natural = needsNatural ? WorldTemperature.naturalAir(level, position.set(px, py, pz)) : 0.0D;
+                    if (!needsNatural || !Float.isNaN(naturalBase)) {
+                        double natural = needsNatural ? naturalAir(localPage, naturalBase, px, py, pz) : 0.0D;
                         temperature = analyticSample.compose(natural, Double.isFinite(temperature) ? temperature : natural);
                     }
                 }
@@ -598,6 +611,17 @@ final class InfraredCapture implements AutoCloseable {
             return;
         }
         payload.writeBrick(address, blocks, full);
+    }
+
+    /** Adds the terms of {@link WorldTemperature#naturalAir} in the same order, from the climate captured for the window. */
+    private float naturalAir(int localPage, float brickBase, int x, int y, int z) {
+        int windowChunk = localPage % 81;
+        LevelChunk chunk = loadedChunks[windowChunk];
+        int cover = ((ClimateCoverChunk) chunk).frostedheart$getClimateCover()
+                .coverAbove(chunk, x, y, z, naturalClimate.coverLevels() - 1);
+        return Math.max(naturalClimate.absoluteZeroC(),
+                brickBase + WorldTemperature.altitude(y, naturalClimate.noUnderground())
+                        + naturalClimate.climate(windowChunk, cover));
     }
 
     private void prepareNeighbors(int cx, int cz) {
