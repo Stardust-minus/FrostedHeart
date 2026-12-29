@@ -3358,6 +3358,8 @@ public final class TiledThermalField implements AutoCloseable {
     public static final class ResidencyAnalysis {
         public long allocatedMask;
         public long activeOrPhaseMask;
+        /** The part of {@link #activeOrPhaseMask} kept by an unfinished phase change, whatever its temperature. */
+        public long phaseMask;
         public long expandBrickMask;
         public final byte[] expandFaceMasks = new byte[64];
     }
@@ -3480,6 +3482,7 @@ public final class TiledThermalField implements AutoCloseable {
         if (closed || tile == null || tile.frozen || tile.activeBricks == 0L) {
             out.allocatedMask = 0L;
             out.activeOrPhaseMask = 0L;
+            out.phaseMask = 0L;
             out.expandBrickMask = 0L;
             return false;
         }
@@ -3535,15 +3538,18 @@ public final class TiledThermalField implements AutoCloseable {
                 }
             }
             out.activeOrPhaseMask = activeMask;
+            out.phaseMask = frame.phaseBrickMask;
             out.expandBrickMask = expandMask;
             return true;
         }
         long activeMask = 0L;
+        long phaseMask = 0L;
         long expandMask = 0L;
         for (int ordinal = 0; ordinal < brickCount; ordinal++) {
             int brick = Byte.toUnsignedInt(tile.brickIds[ordinal]);
             long bit = 1L << brick;
-            boolean keep = (frame.waiting[ordinal] & ~frame.vetoed[ordinal]) != 0L;
+            boolean phase = (frame.waiting[ordinal] & ~frame.vetoed[ordinal]) != 0L;
+            boolean active = false;
             int faces = 0;
             int base = ordinal * 64;
             for (int local = 0; local < 64; local++) {
@@ -3554,15 +3560,15 @@ public final class TiledThermalField implements AutoCloseable {
                     continue;
                 }
                 byte branch = frame.branches[cell];
-                if (!keep && branch != MaterialThermalLaw.SENSIBLE && !vetoed(frame, cell)) {
+                if (!phase && branch != MaterialThermalLaw.SENSIBLE && !vetoed(frame, cell)) {
                     MaterialThermalLaw.Transition edge = cellLaw.transition(branch);
                     if (edge != null && edge.progress(frame.h[cell]) > 0.0D) {
-                        keep = true;
+                        phase = true;
                     }
                 }
                 double dep = Math.abs(cellLaw.temperatureC(frame.h[cell], branch) - tile.natural[cell]);
                 if (dep >= exitC) {
-                    keep = true;
+                    active = true;
                 }
                 if (checkExpand && dep >= enterC) {
                     int lx = local & 3;
@@ -3585,7 +3591,10 @@ public final class TiledThermalField implements AutoCloseable {
                     }
                 }
             }
-            if (keep) {
+            if (phase) {
+                phaseMask |= bit;
+            }
+            if (phase || active) {
                 activeMask |= bit;
             }
             if (faces != 0) {
@@ -3596,6 +3605,7 @@ public final class TiledThermalField implements AutoCloseable {
             }
         }
         out.activeOrPhaseMask = activeMask;
+        out.phaseMask = phaseMask;
         out.expandBrickMask = expandMask;
         return true;
     }

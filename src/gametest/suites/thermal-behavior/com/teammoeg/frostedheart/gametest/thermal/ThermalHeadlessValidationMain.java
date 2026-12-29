@@ -787,11 +787,16 @@ public final class ThermalHeadlessValidationMain {
                     throw new AssertionError("Expected non-zero activeOrPhaseMask including phase brick 15 at enterC="
                             + enterC + ", got=" + Long.toHexString(summaryOut.activeOrPhaseMask));
                 }
+                if ((summaryOut.phaseMask & phaseBrickBit) == 0L) {
+                    throw new AssertionError("Expected brick 15 in phaseMask at enterC=" + enterC
+                            + ", got=" + Long.toHexString(summaryOut.phaseMask));
+                }
                 if (enterC <= 2.0D && summaryOut.expandBrickMask == 0L) {
                     throw new AssertionError("Expected non-zero expandBrickMask at enterC=" + enterC);
                 }
                 if (summaryOut.allocatedMask != directOut.allocatedMask
                         || summaryOut.activeOrPhaseMask != directOut.activeOrPhaseMask
+                        || summaryOut.phaseMask != directOut.phaseMask
                         || summaryOut.expandBrickMask != directOut.expandBrickMask) {
                     throw new AssertionError("Residency mask mismatch at enterC=" + enterC
                             + ": summary=(" + summaryOut.activeOrPhaseMask + "," + summaryOut.expandBrickMask
@@ -812,6 +817,7 @@ public final class ThermalHeadlessValidationMain {
                 if (!summaryOk || !directOk
                         || summaryOut.allocatedMask != directOut.allocatedMask
                         || summaryOut.activeOrPhaseMask != directOut.activeOrPhaseMask
+                        || summaryOut.phaseMask != directOut.phaseMask
                         || summaryOut.expandBrickMask != directOut.expandBrickMask
                         || !Arrays.equals(summaryOut.expandFaceMasks, directOut.expandFaceMasks)) {
                     throw new AssertionError("Non-exact threshold fallback mismatch at enterC=" + enterC);

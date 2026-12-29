@@ -66,6 +66,8 @@ public final class SectionResidencyManager implements AutoCloseable {
     private static final int MAX_ADMIT_SECTIONS_PER_CUT = 16;
     private static final int MAX_RETIRE_SECTIONS_PER_CUT = 16;
     private static final int EVICTION_BATCH_CAPACITY = 128;
+    /** How many sections the frontier may grow beyond the sections that receive heat. */
+    private static final int HEAT_SPREAD_SECTIONS = 2;
 
     private final ServerLevel level;
     private final MinecraftThermalInput input;
@@ -79,6 +81,11 @@ public final class SectionResidencyManager implements AutoCloseable {
     private final Long2LongOpenHashMap seedBricks = new Long2LongOpenHashMap();
     private final Long2LongOpenHashMap protectedBricks = new Long2LongOpenHashMap();
     private final Long2LongOpenHashMap desiredExpansions = new Long2LongOpenHashMap();
+    /** Bricks that touch a frontier face at or above the expansion threshold, from the previous and the current cut. */
+    private Long2LongOpenHashMap frontierBricks = new Long2LongOpenHashMap();
+    private Long2LongOpenHashMap nextFrontierBricks = new Long2LongOpenHashMap();
+    private final LongOpenHashSet seedSections = new LongOpenHashSet();
+    private final LongOpenHashSet heatSpreadSections = new LongOpenHashSet();
     private final LongOpenHashSet pendingRetireSections = new LongOpenHashSet();
     private final LongOpenHashSet dirtyMixingSections = new LongOpenHashSet();
     private final LongArrayList activeSectionsScratch = new LongArrayList();
@@ -255,6 +262,7 @@ public final class SectionResidencyManager implements AutoCloseable {
             protectedBricks.clear();
             sources.collectSeedBricks(seedBricks, protectedBricks);
             lastSeedRevision = currentSeedRev;
+            refreshHeatSpread();
         }
 
         // 4. Admit or grow seed bricks (and restored warm dormant bricks).
@@ -285,7 +293,9 @@ public final class SectionResidencyManager implements AutoCloseable {
             long protectedMask = protectedBricks.get(sec);
             long activeOrPhase = analysisScratch.activeOrPhaseMask;
             long expandMask = analysisScratch.expandBrickMask;
-            long keepMask = (protectedMask | activeOrPhase) & allocated;
+            // A brick beside a hot face warms slowly. Dropping it would only request it again at the next cut.
+            long neededMask = protectedMask | activeOrPhase | frontierBricks.get(sec);
+            long keepMask = neededMask & allocated;
             byte[] cooldowns = brickCooldowns.computeIfAbsent(sec, ignored -> new byte[64]);
             long coolCandidates = allocated & ~keepMask;
             while (coolCandidates != 0L) {
@@ -298,12 +308,13 @@ public final class SectionResidencyManager implements AutoCloseable {
                     keepMask |= 1L << brick;
                 }
             }
-            clearCooldowns(cooldowns, keepMask & (protectedMask | activeOrPhase));
+            clearCooldowns(cooldowns, keepMask & neededMask);
             while (expandMask != 0L) {
                 int brick = Long.numberOfTrailingZeros(expandMask);
                 expandMask &= expandMask - 1L;
                 int faceBits = Byte.toUnsignedInt(analysisScratch.expandFaceMasks[brick]);
-                collectFrontierNeighborsFromMask(sec, brick, faceBits);
+                boolean changingPhase = (analysisScratch.phaseMask & (1L << brick)) != 0L;
+                collectFrontierNeighborsFromMask(sec, brick, faceBits, changingPhase);
             }
             if (keepMask != allocated && retiredSections < MAX_RETIRE_SECTIONS_PER_CUT) {
                 if (field.hasPendingGeometryChange(sec)) {
@@ -325,6 +336,11 @@ public final class SectionResidencyManager implements AutoCloseable {
                 }
             }
         }
+
+        Long2LongOpenHashMap collectedFrontier = nextFrontierBricks;
+        nextFrontierBricks = frontierBricks;
+        nextFrontierBricks.clear();
+        frontierBricks = collectedFrontier;
 
         // 6. Admit frontier expansion bricks within budget.
         for (Long2LongMap.Entry entry : desiredExpansions.long2LongEntrySet()) {
@@ -399,7 +415,34 @@ public final class SectionResidencyManager implements AutoCloseable {
         return BASE_ENTER_C;
     }
 
-    private void collectFrontierNeighborsFromMask(long sectionKey, int brick, int faceBits) {
+    /**
+     * Finds the sections close enough to a heat source for the frontier to grow into.
+     * <p>
+     * A resident brick keeps its heat while the climate moves on, so it departs from natural without any source. Its
+     * neighbors would follow at the next change of the climate, and the simulated region would cover the loaded world.
+     */
+    private void refreshHeatSpread() {
+        if (seedSections.equals(seedBricks.keySet())) {
+            return;
+        }
+        seedSections.clear();
+        seedSections.addAll(seedBricks.keySet());
+        heatSpreadSections.clear();
+        var iterator = seedSections.iterator();
+        while (iterator.hasNext()) {
+            long section = iterator.nextLong();
+            for (int dx = -HEAT_SPREAD_SECTIONS; dx <= HEAT_SPREAD_SECTIONS; dx++) {
+                for (int dy = -HEAT_SPREAD_SECTIONS; dy <= HEAT_SPREAD_SECTIONS; dy++) {
+                    for (int dz = -HEAT_SPREAD_SECTIONS; dz <= HEAT_SPREAD_SECTIONS; dz++) {
+                        heatSpreadSections.add(SectionPos.offset(section, dx, dy, dz));
+                    }
+                }
+            }
+        }
+    }
+
+    /** A brick that changes phase away from any source still grows by one brick, which carries the heat it exchanges. */
+    private void collectFrontierNeighborsFromMask(long sectionKey, int brick, int faceBits, boolean changingPhase) {
         int sx = SectionPos.x(sectionKey);
         int sy = SectionPos.y(sectionKey);
         int sz = SectionPos.z(sectionKey);
@@ -419,8 +462,12 @@ public final class SectionResidencyManager implements AutoCloseable {
             if (ny < 0) { ny = 3; nsy--; } else if (ny > 3) { ny = 0; nsy++; }
             if (nz < 0) { nz = 3; nsz--; } else if (nz > 3) { nz = 0; nsz++; }
             long neighborSec = SectionPos.asLong(nsx, nsy, nsz);
+            if (!changingPhase && !heatSpreadSections.contains(neighborSec)) {
+                continue;
+            }
             int neighborBrick = nx | (nz << 2) | (ny << 4);
             long bit = 1L << neighborBrick;
+            nextFrontierBricks.put(neighborSec, nextFrontierBricks.get(neighborSec) | bit);
             if ((field.allocatedBricks(neighborSec) & bit) != 0L) {
                 continue;
             }
@@ -750,6 +797,10 @@ public final class SectionResidencyManager implements AutoCloseable {
         seedBricks.clear();
         protectedBricks.clear();
         desiredExpansions.clear();
+        frontierBricks.clear();
+        nextFrontierBricks.clear();
+        seedSections.clear();
+        heatSpreadSections.clear();
         pendingRetireSections.clear();
         dirtyMixingSections.clear();
     }
