@@ -258,10 +258,31 @@ public class CodecUtil {
 	 *   } 
 	 * ]
 	 * key and value could be anything
+	 * <p>
+	 * 无法读取的条目会记录日志并跳过，其余条目照常读取，存档里一条坏数据不会让整张表丢失。
+	 * 键重复时保留最后一条。
+	 * <p>
+	 * An entry that cannot be read is logged and skipped while the others are kept, so one bad record
+	 * in a save does not discard the whole map. A repeated key keeps its last value.
 	 * */
 	public static <K, V> Codec<Map<K, V>> mapCodec(String nkey, Codec<K> keyCodec, String nval, Codec<V> valueCodec) {
-		return Codec.list(CodecUtil.pairCodec(nkey, keyCodec, nval, valueCodec)).xmap(pl -> pl.stream().collect(Collectors.toMap(Pair::getFirst, Pair::getSecond)),
-			pl -> pl.entrySet().stream().map(ent -> Pair.of(ent.getKey(), ent.getValue())).collect(Collectors.toList()));
+		Codec<Pair<K, V>> entryCodec = CodecUtil.pairCodec(nkey, keyCodec, nval, valueCodec);
+		Encoder<Map<K, V>> encoder = Codec.list(entryCodec).comap(map -> map.entrySet().stream()
+			.map(ent -> Pair.of(ent.getKey(), ent.getValue())).collect(Collectors.toList()));
+		return Codec.of(encoder, new Decoder<Map<K, V>>() {
+			@Override
+			public <T> DataResult<Pair<Map<K, V>, T>> decode(DynamicOps<T> ops, T input) {
+				return ops.getStream(input).map(entries -> {
+					Map<K, V> map = new HashMap<>();
+					entries.forEach(raw -> {
+						DataResult<Pair<K, V>> entry = entryCodec.parse(ops, raw);
+						entry.result().ifPresent(pair -> map.put(pair.getFirst(), pair.getSecond()));
+						entry.error().ifPresent(error -> Chorda.LOGGER.error("Skipped unreadable entry {}: {}", raw, error.message()));
+					});
+					return Pair.of(map, input);
+				});
+			}
+		});
 	}
 	/*
 	public static <A,B> Codec<Map<A,B>> toMap(Codec<List<Pair<A,B>>> codec){

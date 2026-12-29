@@ -20,6 +20,7 @@
 package com.teammoeg.frostedheart.content.town.building;
 
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
 import com.teammoeg.chorda.io.CodecUtil;
 import com.teammoeg.frostedheart.content.town.resource.ItemStackResourceKey;
 import com.teammoeg.frostedheart.content.town.resource.TeamTownResourceHolder;
@@ -28,8 +29,11 @@ import java.util.*;
 
 /** One production batch. Exact stack keys preserve loot NBT and doubles preserve fractional ore. */
 public final class TownOutputBuffer {
-    public static final Codec<Map<ItemStackResourceKey, Double>> CODEC =
-            CodecUtil.mapCodec("item", ItemStackResourceKey.CODEC, "amount", Codec.DOUBLE);
+    /** The registry reads the id of a removed item as air. No warehouse accepts air, so it would block the building forever. */
+    public static final Codec<Map<ItemStackResourceKey, Double>> CODEC = CodecUtil.mapCodec("item",
+            ItemStackResourceKey.CODEC.flatXmap(key -> key.isEmpty()
+                    ? DataResult.error(() -> "the item no longer exists") : DataResult.success(key), DataResult::success),
+            "amount", Codec.DOUBLE);
     private Map<ItemStackResourceKey, Double> pending = new LinkedHashMap<>();
 
     public Map<ItemStackResourceKey, Double> items() { return Collections.unmodifiableMap(pending); }
