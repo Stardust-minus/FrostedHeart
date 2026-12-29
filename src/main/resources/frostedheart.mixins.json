@@ -46,7 +46,6 @@
     "minecraft.accessors.BlockStateBaseAccessor_StrataHardness",
     "minecraft.accessors.HeightmapAccessor",
     "minecraft.accessors.MultiNoiseBiomeSourceAccessor",
-    "minecraft.accessors.NewChatGuiAccessor",
     "minecraft.accessors.PlayerListAccessor",
     "minecraft.agriculture.CropBlockMixin",
     "minecraft.agriculture.BlockFertilizerLootMixin",
