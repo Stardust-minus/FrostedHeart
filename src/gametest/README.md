@@ -36,6 +36,13 @@ The heat-network check uses `-PgameTestNamespaces=frostedheart_heat_pipe_revalid
 It covers fallback visits on real pipes, merge/removal/reconnect callbacks,
 an actual absent/reloaded adjacent chunk, and the independent T2 pressure ledger.
 
+The machine lifecycle checks use `-PgameTestNamespaces=frostedheart_heat_network,frostedheart_machine_state`.
+`HeatNetworkLifecycleGameTests` forms real T2 towers and covers dismantling through a corner block, a tower chunk
+that unloads while its consumer stays in memory, two towers on one pipeline, serving order in a shortage and the
+goggles answer for an unconnected pipe. `TowerUpgradeGameTests` upgrades a T1 in place. `MachineStateGameTests`
+rebuilds machines from their save data, checks that removed machines release their automation ports, and lands a
+loaded contraption inside solid ground.
+
 For infrared transport and actual GL display, run [`Scripts/run-infrared-network-e2e.py`](../../Scripts/run-infrared-network-e2e.py) with Java 17. It starts an isolated dedicated server, two rendering clients and an ordered TCP delay/rate proxy; the [infrared reference](../../docs/climate/infrared-view.md) owns its scenarios, invocation and verification limits.
 
 The memory-lifecycle regressions use namespaces `frostedheart_preparation_retention`,
