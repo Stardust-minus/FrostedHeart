@@ -1,7 +1,7 @@
 # Chorda UI (CUI) 指南
 
 - Status: `Current`
-- Last verified: `2026-11-26`（选择器章节；其余章节沿用原核验）
+- Last verified: `2026-12-29`（每帧渲染的模板清空），`2026-11-26`（选择器章节；其余章节沿用原核验）
 - Scope: `com.teammoeg.chorda.client.cui` 的架构、生命周期、布局、输入、主题、适配器、控件库、内容面板、平移缩放视口与编辑器框架
 - Code anchors: [`UIElement`](../src/main/java/com/teammoeg/chorda/client/cui/base/UIElement.java), [`UILayer`](../src/main/java/com/teammoeg/chorda/client/cui/base/UILayer.java), [`PrimaryLayer`](../src/main/java/com/teammoeg/chorda/client/cui/base/PrimaryLayer.java), [`CUIScreenWrapper`](../src/main/java/com/teammoeg/chorda/client/cui/screenadapter/CUIScreenWrapper.java), [`CUIMenuScreenWrapper`](../src/main/java/com/teammoeg/chorda/client/cui/screenadapter/CUIMenuScreenWrapper.java), [`CUIOverlay`](../src/main/java/com/teammoeg/chorda/client/cui/screenadapter/CUIOverlay.java), [`ContentPanel`](../src/main/java/com/teammoeg/chorda/client/cui/contentpanel/ContentPanel.java), [`Theme`](../src/main/java/com/teammoeg/chorda/client/cui/theme/Theme.java), [`PanZoomViewport`](../src/main/java/com/teammoeg/chorda/client/cui/base/PanZoomViewport.java), [`Editor`](../src/main/java/com/teammoeg/chorda/client/cui/editor/Editor.java)
 
@@ -74,7 +74,8 @@ event.registerAboveAll("example_tip", new CUIOverlay(TipLayer.INSTANCE, true, CU
 
 1. `onBeforeRender()`（处理延迟刷新）
 2. `updateGui(originX, originY, mouseX, mouseY, partialTick)` → `updateRenderInfo` → `updateMouseOver()`
-3. `render(graphics, x, y, w, h, hint)`：背景、子元素（`UILayer` 默认用 stencil 裁剪）、`drawForeground`
+3. `render(graphics, x, y, w, h, hint)`：背景、子元素（`UILayer` 默认用 stencil 裁剪）、`drawForeground`。
+   模板缓冲在本帧第一次 `StencilHelper.pushStencil()` 时才清空，没有裁剪内容的层树不产生 GL 调用；每层弹出时减回自己写入的值
 4. 收集 `getTooltip(builder)` 并绘制；更新鼠标指针 `getCursor()`
 
 ### 3.4 关闭

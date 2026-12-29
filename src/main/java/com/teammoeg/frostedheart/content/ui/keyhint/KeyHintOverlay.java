@@ -56,6 +56,8 @@ public class KeyHintOverlay extends PrimaryLayer {
     private static final List<KeyHint> active = new ArrayList<>();
     @Getter
     private static final List<KeyHint> collected = new ArrayList<>();
+    /** 每个客户端 tick 最多重新收集一次，两个 tick 之间的帧沿用已排好的提示 */
+    private boolean collectDue = true;
 
     @Override
     public void addChildUIElements() {
@@ -83,8 +85,16 @@ public class KeyHintOverlay extends PrimaryLayer {
     }
 
     @Override
+    public void tick() {
+        super.tick();
+        collectDue = true;
+    }
+
+    @Override
     public void onBeforeRender() {
         super.onBeforeRender();
+        if (!collectDue) return;
+        collectDue = false;
         if (ClientUtils.getWorld() != null && FHConfig.CLIENT.enableKeyHints.get()) {
             collectKeys(ClientUtils.getLocalPlayer());
             active.clear();
@@ -225,7 +235,7 @@ public class KeyHintOverlay extends PrimaryLayer {
                 FHMain.rl("riding_entity"),
                 LocalPlayer::getVehicle
         );
-        /** 每时每刻 */
+        /** 每时每刻（每个客户端 tick 收集一次） */
         public static final TriggerType<Minecraft> EVERY_FRAME = registerType(
                 FHMain.rl("every_frame"),
                 player -> Minecraft.getInstance()

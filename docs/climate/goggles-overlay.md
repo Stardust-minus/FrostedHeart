@@ -1,12 +1,12 @@
 # 护目镜信息覆盖层
 
-状态：接口、离线强制编译及下述客户端视觉回归已验证。最后核对：2026-12-01（图标修复；历史完整矩阵见下文）。
+状态：接口、离线强制编译及下述客户端视觉回归已验证。最后核对：2026-12-29（热网请求间隔）；2026-12-01（图标修复；历史完整矩阵见下文）。
 范围：`TemperatureGoggleRenderer`、目标上下文及信息适配器、`TemperatureTooltipStyle`、`CUIOverlay`。
 
 `TemperatureGoggleRenderer.OVERLAY` 包装具名主层 `GoggleOverlay.INSTANCE`。结构参考 `KeyHintOverlay`、`TipOverlay` 和 `PopupOverlay`：主层在 `addChildUIElements` 挂载一个持久的 `ReadoutElement`，在 `onBeforeRender` 更新本帧数据及视口，子元素的 `render` 只调用所选样式绘制。不在图层 `drawBackground` 中采集信息或发送请求。该覆盖层不交互、不绘制屏幕背景渐变。
 `ClimateClientEvents.suppressCreateGoggleOverlay` 在 Forge 的 `RenderGuiOverlayEvent.Pre` 中取消 Create 原生 `GoggleOverlayRenderer.OVERLAY`（注册 ID 为 `create:goggle_info`），避免与本覆盖层重复显示；其他 Create HUD 不受该取消条件影响。
 
-内置信息采集及网络请求保持原有顺序；`registerInformationProvider` 可在内置信息之后追加文本，回调接收代理后的方块位置和可修改的文本列表。注册与样式切换须在客户端线程进行，提供器应自行判断装备与目标条件。
+内置信息每帧采集，采集与网络请求保持原有顺序；`registerInformationProvider` 可在内置信息之后追加文本，回调接收代理后的方块位置和可修改的文本列表。注册与样式切换须在客户端线程进行，提供器应自行判断装备与目标条件。
 
 信息采集职责（2026-11-28 第二轮拆分）：
 
@@ -20,7 +20,7 @@
 | `GoggleOverlayContext.at` | 一帧内统一解析代理目标、方块/多方块状态、装备和植物类型 |
 | `CreateOverlayInformation` | 分别适配护目镜/悬浮信息、装配错误/列车信息、活塞长度；`Readout` 保存单帧文本和原有可见性标志 |
 | `PlantOverlayInformation` | 拥有弱引用世界和目标缓存；`updateTarget` 管理 20 tick 请求节流及目标切换，`readout` 选择服务端植物/树苗数据，`append` 处理段落间距 |
-| `HeatNetworkOverlayInformation` | 拥有热网缓存及原有逐帧请求策略，分方法拼装网络摘要和端点速率 |
+| `HeatNetworkOverlayInformation` | 拥有热网缓存和请求节流，分方法拼装网络摘要和端点速率。看向新目标时立即请求，持续看同一目标时每 `REFRESH_TICKS = 5` tick 请求一次，与帧率无关；每次回包都带整张网络的全部端点 |
 
 新增 `registerContextInformationProvider(BiConsumer<GoggleOverlayContext, List<Component>>)`，扩展信息可读取同一份目标及装备快照；方块实体和多方块状态可能为空。旧的 `registerInformationProvider` 适配到同一回调列表，注册顺序和调用阶段不变。现有收包入口、热网 getter/setter 和 `addHeatNetworkInfoToTooltip` 保留兼容转发。
 
@@ -46,7 +46,7 @@
 
 ## 护目镜图标恢复（2026-12-01）
 
-`CreateOverlayInformation.Readout` 默认使用 `AllItems.GOGGLES`，并保存方块和多方块 `IHaveGoggleInformation.getIcon(isShifting)` 的返回值，沿用多方块覆盖方块图标的顺序。此前这里只调用 getIcon 而未保存结果；默认绘制的图标代码也被注释，禁用 Create 原生层后便不再有图标来源。
+`CreateOverlayInformation.Readout` 默认使用 `AllItems.GOGGLES`（各帧共用一个物品堆，样式只读），并保存方块和多方块 `IHaveGoggleInformation.getIcon(isShifting)` 的返回值，沿用多方块覆盖方块图标的顺序。此前这里只调用 getIcon 而未保存结果；默认绘制的图标代码也被注释，禁用 Create 原生层后便不再有图标来源。
 
 `TemperatureGoggleRenderer.OverlayReadout` 携带同一帧的文本与 ItemStack 图标，经 `GoggleOverlay.ReadoutElement` 交给样式。`OverlayStyle` 增加接收 OverlayReadout 的默认重载，默认转发旧的文字接口；旧样式及 lambda 仍可使用，支持图标的样式可覆盖新重载。
 

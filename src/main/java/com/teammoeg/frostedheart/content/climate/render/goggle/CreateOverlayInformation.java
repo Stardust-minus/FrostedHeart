@@ -39,12 +39,15 @@ import java.util.List;
 
 /** Create and Immersive Engineering information adapters; presentation lives in OverlayStyle. */
 final class CreateOverlayInformation {
+    /** Drawn, never changed. A new stack per frame would fire Forge's capability event every time. */
+    private static final ItemStack GOGGLES_ICON = AllItems.GOGGLES.asStack();
+
     private CreateOverlayInformation() {}
 
     /** Per-frame readout and provider flags used by the legacy visibility rule. */
     static final class Readout {
         final List<Component> tooltip = new ArrayList<>();
-        ItemStack icon = AllItems.GOGGLES.asStack();
+        ItemStack icon = GOGGLES_ICON;
         final boolean hasGoggleInformation;
         boolean hasHoveringInformation;
         boolean goggleAddedInformation;
